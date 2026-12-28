@@ -1,0 +1,1469 @@
+```html
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dron Flight — UAS Flight Ops Manager (Zona Rossa, ConOps &amp; ERP)</title>
+
+    <!-- NAVIGAZIONE BLINDATA: definita subito all'inizio del <head> -->
+    <script>
+        function vaiA(n) {
+            for (var i = 1; i <= 7; i++) {
+                var panel = document.getElementById('tab-' + i);
+                var btn = document.getElementById('nav-btn-' + i);
+                if (panel) {
+                    panel.style.display = (i === n) ? 'block' : 'none';
+                }
+                if (btn) {
+                    if (i === n) btn.classList.add('active');
+                    else btn.classList.remove('active');
+                }
+            }
+            window.scrollTo(0, 0);
+
+            try {
+                if (typeof salvaBozzaCorrente === 'function') salvaBozzaCorrente();
+            } catch (e) {}
+
+            // Inizializza/ridimensiona mappa Leaflet SOLO aprendo la scheda 4
+            if (n === 4) {
+                try {
+                    if (typeof initMappaLazy === 'function') initMappaLazy();
+                } catch (e) {}
+            }
+
+            // Genera anteprima dossier aprendo la scheda 7
+            if (n === 7) {
+                try {
+                    if (typeof aggiornaRiepilogo === 'function') aggiornaRiepilogo();
+                } catch (e) {}
+            }
+        }
+    </script>
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        :root {
+            --bg-page: #f1f5f9;
+            --bg-card: #ffffff;
+            --header-bg: #0f172a;
+            --accent: #0284c7;
+            --accent-hover: #0369a1;
+            --danger: #dc2626;
+            --success: #059669;
+            --indigo: #4f46e5;
+            --warning-bg: #fef3c7;
+            --warning-border: #d97706;
+            --warning-text: #78350f;
+            --text-main: #0f172a;
+            --text-muted: #475569;
+            --border: #cbd5e1;
+            --radius: 12px;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-page);
+            color: var(--text-main);
+            line-height: 1.5;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ================= HEADER & NAVBAR ================= */
+        .app-header {
+            background-color: var(--header-bg);
+            color: #ffffff;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.25);
+        }
+
+        .header-top {
+            max-width: 1240px;
+            margin: 0 auto;
+            padding: 12px 16px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-logo {
+            width: 42px;
+            height: 42px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #dc2626, #0284c7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            font-weight: 800;
+            color: #fff;
+            flex-shrink: 0;
+        }
+
+        .brand h1 {
+            font-size: 1.05rem;
+            font-weight: 800;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .badge-zona {
+            background-color: var(--danger);
+            color: #fff;
+            font-size: 0.65rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            padding: 2px 8px;
+            border-radius: 999px;
+            letter-spacing: 0.4px;
+        }
+
+        .brand p {
+            font-size: 0.74rem;
+            color: #94a3b8;
+        }
+
+        .header-badges {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .code-pill {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.78rem;
+            background-color: rgba(2, 132, 199, 0.25);
+            color: #7dd3fc;
+            border: 1px solid rgba(125, 211, 252, 0.4);
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-weight: 700;
+        }
+
+        .save-pill {
+            font-size: 0.74rem;
+            background-color: rgba(5, 150, 105, 0.2);
+            color: #6ee7b7;
+            border: 1px solid rgba(110, 231, 183, 0.35);
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-weight: 600;
+        }
+
+        .top-nav {
+            background-color: #1e293b;
+            border-top: 1px solid #334155;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .top-nav-inner {
+            max-width: 1240px;
+            margin: 0 auto;
+            display: flex;
+            gap: 4px;
+            padding: 6px 12px 0 12px;
+            min-width: max-content;
+        }
+
+        .nav-btn {
+            background: transparent;
+            border: none;
+            border-bottom: 3px solid transparent;
+            color: #cbd5e1;
+            font-size: 0.83rem;
+            font-weight: 600;
+            padding: 10px 13px;
+            cursor: pointer;
+            white-space: nowrap;
+            border-radius: 8px 8px 0 0;
+            transition: background-color 0.15s, color 0.15s;
+            min-height: 44px;
+        }
+
+        .nav-btn:hover { background-color: rgba(255, 255, 255, 0.08); color: #fff; }
+        .nav-btn.active {
+            background-color: var(--bg-page);
+            color: var(--header-bg);
+            border-bottom-color: var(--accent);
+            font-weight: 700;
+        }
+
+        /* ================= CONTENITORE & CARD ================= */
+        main {
+            max-width: 1240px;
+            width: 100%;
+            margin: 0 auto;
+            padding: 20px 16px 40px 16px;
+            flex: 1;
+        }
+
+        .tab-panel { display: none; }
+
+        .card {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            margin-bottom: 18px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+        }
+
+        .card-title {
+            font-size: 1.08rem;
+            font-weight: 800;
+            color: var(--header-bg);
+            border-bottom: 2px solid #e2e8f0;
+            padding-bottom: 10px;
+            margin-bottom: 16px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .step-badge {
+            font-size: 0.72rem;
+            font-weight: 700;
+            background-color: #e0f2fe;
+            color: #0369a1;
+            padding: 3px 10px;
+            border-radius: 999px;
+            text-transform: uppercase;
+        }
+
+        .archive-box {
+            background: linear-gradient(to right, #f0f9ff, #e0f2fe);
+            border: 1px solid #7dd3fc;
+            border-radius: 10px;
+            padding: 16px;
+            margin-bottom: 18px;
+        }
+
+        .help-box {
+            background-color: var(--warning-bg);
+            border-left: 4px solid var(--warning-border);
+            border-radius: 0 8px 8px 0;
+            padding: 9px 12px;
+            margin-bottom: 6px;
+            font-size: 0.81rem;
+            color: var(--warning-text);
+        }
+
+        /* ================= GRIGLIE & INPUT ================= */
+        .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+        .span-2 { grid-column: span 2; }
+        .span-full { grid-column: 1 / -1; }
+
+        @media (max-width: 760px) {
+            .grid-2, .grid-3 { grid-template-columns: 1fr; }
+            .span-2 { grid-column: span 1; }
+        }
+
+        .field { display: flex; flex-direction: column; gap: 5px; }
+        .field label {
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            color: var(--text-muted);
+        }
+
+        input[type="text"],
+        input[type="email"],
+        input[type="tel"],
+        input[type="date"],
+        input[type="time"],
+        input[type="number"],
+        select,
+        textarea {
+            width: 100%;
+            background-color: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 10px 12px;
+            font-size: 0.93rem;
+            color: var(--text-main);
+            font-family: inherit;
+            outline: none;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+
+        input:focus, select:focus, textarea:focus {
+            background-color: #ffffff;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.18);
+        }
+
+        textarea { resize: vertical; min-height: 76px; }
+
+        /* ================= TABELLE ERP & ENTI ================= */
+        .table-wrap { width: 100%; overflow-x: auto; margin-bottom: 10px; }
+        table.erp-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+            min-width: 640px;
+        }
+        table.erp-table th {
+            background-color: #0f172a;
+            color: #ffffff;
+            text-align: left;
+            padding: 9px 10px;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+        }
+        table.erp-table td {
+            border: 1px solid #cbd5e1;
+            padding: 6px 8px;
+            vertical-align: middle;
+            background-color: #ffffff;
+        }
+        table.erp-table td input {
+            padding: 6px 8px;
+            font-size: 0.85rem;
+            border-color: #e2e8f0;
+        }
+
+        .erp-case {
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            margin-bottom: 12px;
+            overflow: hidden;
+            background: #f8fafc;
+        }
+        .erp-case-head {
+            background-color: #1e293b;
+            color: #ffffff;
+            padding: 9px 14px;
+            font-size: 0.88rem;
+            font-weight: 700;
+        }
+        .erp-case-body {
+            padding: 10px 14px;
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 6px;
+        }
+
+        /* ================= CHECKLIST ================= */
+        .checklist-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .check-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 9px;
+            background-color: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 9px 11px;
+            cursor: pointer;
+            font-size: 0.86rem;
+            font-weight: 500;
+        }
+
+        .check-item input[type="checkbox"] {
+            width: 17px;
+            height: 17px;
+            margin-top: 2px;
+            accent-color: var(--accent);
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+
+        /* ================= PULSANTI ================= */
+        .bottom-nav {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-top: 20px;
+            padding-top: 16px;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            border: none;
+            border-radius: 9px;
+            padding: 11px 18px;
+            font-size: 0.9rem;
+            font-weight: 700;
+            cursor: pointer;
+            min-height: 44px;
+            transition: opacity 0.15s, transform 0.05s;
+            text-decoration: none;
+        }
+        .btn:active { transform: scale(0.98); }
+        .btn-primary { background-color: var(--accent); color: #fff; }
+        .btn-primary:hover { background-color: var(--accent-hover); }
+        .btn-secondary { background-color: #e2e8f0; color: #1e293b; }
+        .btn-secondary:hover { background-color: #cbd5e1; }
+        .btn-success { background-color: var(--success); color: #fff; }
+        .btn-indigo { background-color: var(--indigo); color: #fff; }
+        .btn-danger { background-color: var(--danger); color: #fff; }
+        .btn-sm { padding: 7px 12px; min-height: 36px; font-size: 0.82rem; }
+
+        /* ================= MAPPA ================= */
+        #map-box {
+            width: 100%;
+            height: 420px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background-color: #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            margin-bottom: 12px;
+            z-index: 1;
+        }
+
+        .map-mode-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+
+        /* ================= TEAM & FIRME DINAMICHE ================= */
+        .member-row {
+            background-color: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px;
+            margin-bottom: 10px;
+            display: grid;
+            grid-template-columns: 1.2fr 1.2fr 1fr 1fr 1.2fr auto;
+            gap: 8px;
+            align-items: end;
+        }
+        .firma-row {
+            background-color: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px;
+            margin-bottom: 10px;
+            display: grid;
+            grid-template-columns: 1.3fr 1fr 1.2fr auto;
+            gap: 10px;
+            align-items: end;
+        }
+        @media (max-width: 900px) {
+            .member-row, .firma-row { grid-template-columns: 1fr; }
+        }
+
+        /* ================= DOSSIER / STAMPA PDF ================= */
+        .dossier-paper {
+            background-color: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 28px;
+            color: #0f172a;
+        }
+
+        .dossier-head {
+            border-bottom: 3px solid #0f172a;
+            padding-bottom: 12px;
+            margin-bottom: 18px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .dossier-sec {
+            margin-bottom: 16px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid #e2e8f0;
+            break-inside: avoid;
+        }
+
+        .dossier-sec h3 {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #0284c7;
+            margin-bottom: 8px;
+        }
+
+        .dossier-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 5px 18px;
+            font-size: 0.86rem;
+        }
+        @media (max-width: 600px) { .dossier-grid { grid-template-columns: 1fr; } }
+
+        .dossier-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.78rem;
+            margin-top: 6px;
+        }
+        .dossier-table th, .dossier-table td {
+            border: 1px solid #cbd5e1;
+            padding: 5px 7px;
+            text-align: left;
+        }
+        .dossier-table th { background-color: #f1f5f9; font-weight: 700; }
+
+        .signatures {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 36px;
+            margin-top: 32px;
+            text-align: center;
+            font-size: 0.85rem;
+        }
+        .sig-line { border-top: 1px solid #475569; padding-top: 6px; }
+
+        .pdf-footer {
+            margin-top: 24px;
+            padding-top: 10px;
+            border-top: 1px solid #cbd5e1;
+            font-size: 0.75rem;
+            color: #64748b;
+            text-align: center;
+        }
+
+        footer {
+            text-align: center;
+            font-size: 0.76rem;
+            color: #64748b;
+            padding: 14px;
+            border-top: 1px solid #cbd5e1;
+            background-color: #ffffff;
+        }
+
+        #toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background-color: #0f172a;
+            color: #ffffff;
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 11px 16px;
+            border-radius: 8px;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+            display: none;
+            z-index: 9999;
+        }
+
+        /* ================= PRINT / PDF ================= */
+        @media print {
+            body { background: #fff !important; color: #000 !important; font-size: 10pt; }
+            .app-header, footer, .no-print, #toast, #pin-overlay, #pin-modal { display: none !important; }
+            main { padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
+            .tab-panel { display: none !important; }
+            #tab-7 { display: block !important; }
+            .dossier-paper { border: none !important; box-shadow: none !important; padding: 0 !important; }
+            .page-break { page-break-before: always; }
+        }
+
+        /* ================= LOGIN PIN & MODALE CAMBIA PIN ================= */
+        .pin-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #0c4a6e 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .pin-card {
+            background: #ffffff;
+            color: #0f172a;
+            width: 100%;
+            max-width: 360px;
+            border-radius: 18px;
+            padding: 26px 22px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+            text-align: center;
+        }
+        .pin-logo {
+            width: 58px;
+            height: 58px;
+            margin: 0 auto 12px auto;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #dc2626, #0284c7);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            font-weight: 800;
+            box-shadow: 0 6px 16px rgba(2, 132, 199, 0.35);
+        }
+        .pin-dots {
+            display: flex;
+            justify-content: center;
+            gap: 14px;
+            margin: 18px 0 10px 0;
+        }
+        .pin-dot {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            border: 2px solid #0284c7;
+            background: transparent;
+            transition: background 0.15s, transform 0.15s;
+        }
+        .pin-dot.filled {
+            background: #0284c7;
+            transform: scale(1.1);
+        }
+        .pin-error {
+            min-height: 20px;
+            font-size: 0.82rem;
+            color: #dc2626;
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+        .pin-keypad {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-top: 8px;
+        }
+        .pin-key {
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 12px;
+            font-size: 1.35rem;
+            font-weight: 700;
+            color: #0f172a;
+            padding: 14px 0;
+            cursor: pointer;
+            transition: background 0.12s, transform 0.06s;
+            user-select: none;
+        }
+        .pin-key:hover { background: #e2e8f0; }
+        .pin-key:active { background: #cbd5e1; transform: scale(0.96); }
+        .pin-key-action {
+            font-size: 0.92rem;
+            font-weight: 700;
+            background: #e2e8f0;
+            color: #334155;
+        }
+        .pin-key-ok {
+            background: #0284c7;
+            color: #ffffff;
+            border-color: #0284c7;
+            font-size: 0.95rem;
+        }
+        .pin-key-ok:hover { background: #0369a1; }
+
+        .pin-modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 99990;
+            background: rgba(15, 23, 42, 0.7);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .pin-modal-card {
+            background: #ffffff;
+            color: #0f172a;
+            width: 100%;
+            max-width: 400px;
+            border-radius: 14px;
+            padding: 22px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- ================= SCHERMATA LOGIN PIN (4 CIFRE) ================= -->
+    <div id="pin-overlay" class="pin-overlay no-print">
+        <div class="pin-card">
+            <div class="pin-logo">DF</div>
+            <h2 style="font-size:1.25rem;font-weight:800;margin-bottom:4px;">Dron Flight</h2>
+            <p style="font-size:0.8rem;color:#64748b;">UAS Flight Ops Manager &bull; Accesso protetto</p>
+            <p style="font-size:0.75rem;color:#0284c7;margin-top:6px;font-weight:600;">Inserisci il codice PIN a 4 cifre (predefinito: 2027)</p>
+
+            <div class="pin-dots" id="pin-dots">
+                <span class="pin-dot"></span>
+                <span class="pin-dot"></span>
+                <span class="pin-dot"></span>
+                <span class="pin-dot"></span>
+            </div>
+            <div id="pin-error" class="pin-error"></div>
+
+            <div class="pin-keypad">
+                <button type="button" class="pin-key" onclick="pinDigita('1')">1</button>
+                <button type="button" class="pin-key" onclick="pinDigita('2')">2</button>
+                <button type="button" class="pin-key" onclick="pinDigita('3')">3</button>
+                <button type="button" class="pin-key" onclick="pinDigita('4')">4</button>
+                <button type="button" class="pin-key" onclick="pinDigita('5')">5</button>
+                <button type="button" class="pin-key" onclick="pinDigita('6')">6</button>
+                <button type="button" class="pin-key" onclick="pinDigita('7')">7</button>
+                <button type="button" class="pin-key" onclick="pinDigita('8')">8</button>
+                <button type="button" class="pin-key" onclick="pinDigita('9')">9</button>
+                <button type="button" class="pin-key pin-key-action" onclick="pinCancella()">&#9003;</button>
+                <button type="button" class="pin-key" onclick="pinDigita('0')">0</button>
+                <button type="button" class="pin-key pin-key-ok" onclick="pinVerifica()">OK</button>
+            </div>
+            <p style="font-size:0.7rem;color:#94a3b8;margin-top:14px;">www.dronflight.it &bull; volare@dronflight.it &bull; dronflight.cl@gmail.com</p>
+        </div>
+    </div>
+
+    <!-- ================= MODALE CAMBIA PIN ================= -->
+    <div id="pin-modal" class="pin-modal-backdrop no-print">
+        <div class="pin-modal-card">
+            <h3 style="font-size:1.1rem;font-weight:800;margin-bottom:6px;">Modifica Codice PIN (4 cifre)</h3>
+            <p style="font-size:0.8rem;color:#64748b;margin-bottom:14px;">Inserisci il PIN attuale e scegli un nuovo codice numerico di 4 cifre.</p>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+                <div class="field">
+                    <label for="pin_old">PIN Attuale</label>
+                    <input type="password" id="pin_old" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" placeholder="••••">
+                </div>
+                <div class="field">
+                    <label for="pin_new">Nuovo PIN (4 cifre)</label>
+                    <input type="password" id="pin_new" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" placeholder="••••">
+                </div>
+                <div class="field">
+                    <label for="pin_confirm">Conferma Nuovo PIN</label>
+                    <input type="password" id="pin_confirm" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" placeholder="••••">
+                </div>
+                <div id="pin-modal-msg" style="min-height:18px;font-size:0.82rem;font-weight:700;color:#dc2626;"></div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="chiudiModalePin()">Annulla</button>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="salvaNuovoPin()">Salva Nuovo PIN</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= HEADER & 7 SCHEDE ================= -->
+    <header class="app-header no-print">
+        <div class="header-top">
+            <div class="brand">
+                <div class="brand-logo">DF</div>
+                <div>
+                    <h1>Dron Flight — UAS Flight Ops Manager <span class="badge-zona">Zona Rossa &bull; ConOps &bull; ERP</span></h1>
+                    <p>www.dronflight.it &bull; dronflight.cl@gmail.com | volare@dronflight.it &bull; Standard Fltops_DO002r01 / ENAC LG-2023/005-UAS / AMC3.AS.SPEC.030(3)(e)</p>
+                </div>
+            </div>
+            <div class="header-badges">
+                <span id="header-code" class="code-pill">REQ-2026-001</span>
+                <span id="save-pill" class="save-pill">&#10003; Salvato</span>
+                <button type="button" class="btn btn-secondary btn-sm" style="min-height:32px;padding:4px 10px;font-size:0.74rem;" onclick="apriModalePin()">Cambia PIN</button>
+                <button type="button" class="btn btn-danger btn-sm" style="min-height:32px;padding:4px 10px;font-size:0.74rem;" onclick="bloccaApp()">Blocca / Esci</button>
+            </div>
+        </div>
+
+        <nav class="top-nav" aria-label="Navigazione schede">
+            <div class="top-nav-inner">
+                <button type="button" id="nav-btn-1" class="nav-btn active" onclick="vaiA(1)">1. Dati &amp; Ente</button>
+                <button type="button" id="nav-btn-2" class="nav-btn" onclick="vaiA(2)">2. ConOps &amp; CGA</button>
+                <button type="button" id="nav-btn-3" class="nav-btn" onclick="vaiA(3)">3. ERP (Emergenze)</button>
+                <button type="button" id="nav-btn-4" class="nav-btn" onclick="vaiA(4)">4. Mappa Missione</button>
+                <button type="button" id="nav-btn-5" class="nav-btn" onclick="vaiA(5)">5. Drone &amp; Attrezzature</button>
+                <button type="button" id="nav-btn-6" class="nav-btn" onclick="vaiA(6)">6. Team &amp; Sicurezza</button>
+                <button type="button" id="nav-btn-7" class="nav-btn" onclick="vaiA(7)">7. Riepilogo &amp; PDF</button>
+            </div>
+        </nav>
+    </header>
+
+    <main>
+
+        <!-- ================= SCHEDA 1: DATI & ENTE + ARCHIVIO ================= -->
+        <section id="tab-1" class="tab-panel" style="display:block;">
+            <div class="archive-box">
+                <div style="font-size:0.88rem;font-weight:800;color:#0369a1;margin-bottom:10px;text-transform:uppercase;">
+                    Archivio Richieste Passate — Dron Flight
+                </div>
+                <div class="grid-3" style="margin-bottom:10px;">
+                    <div class="field">
+                        <label for="archivio_search">Cerca per Codice o Ente</label>
+                        <input type="text" id="archivio_search" oninput="renderArchivioSelect()" placeholder="es. REQ-2026 o Pavia...">
+                    </div>
+                    <div class="field span-2">
+                        <label for="archivio_select">Seleziona Pratica Salvata</label>
+                        <select id="archivio_select">
+                            <option value="">-- Nessuna pratica in archivio --</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="caricaPratica()">Carica</button>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="eliminaPratica()">Elimina</button>
+                    <button type="button" class="btn btn-indigo btn-sm" onclick="duplicaPerNuovoTeam()">Duplica (cambia solo Team e Pilota)</button>
+                    <button type="button" class="btn btn-success btn-sm" onclick="salvaInArchivio()">Salva in Archivio</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="nuovaPratica()">Nuova Pratica</button>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <span>1. Dati Richiesta &amp; Ente / Privato Richiedente</span>
+                    <span class="step-badge">Passo 1 di 7</span>
+                </div>
+
+                <div class="grid-2">
+                    <div class="field">
+                        <label for="req_codice">Codice Progressivo Richiesta (Automatico)</label>
+                        <input type="text" id="req_codice" data-save readonly style="font-family:monospace;font-weight:700;background:#e0f2fe;color:#0369a1;">
+                    </div>
+                    <div class="field">
+                        <label for="req_tipo">Tipo Richiedente</label>
+                        <select id="req_tipo" data-save>
+                            <option value="Ente Pubblico">Ente Pubblico</option>
+                            <option value="Privato">Privato</option>
+                            <option value="Azienda">Azienda</option>
+                        </select>
+                    </div>
+                    <div class="field span-2">
+                        <label for="req_titolo">Oggetto / Titolo Missione</label>
+                        <input type="text" id="req_titolo" data-save placeholder="es. Ispezione Termografica Ponte Ticino - Pavia">
+                    </div>
+                    <div class="field">
+                        <label for="req_ente">Denominazione Ente / Privato / Azienda</label>
+                        <input type="text" id="req_ente" data-save placeholder="es. Comune di Pavia / Prefettura / Rossi S.r.l.">
+                    </div>
+                    <div class="field">
+                        <label for="req_referente">Referente</label>
+                        <input type="text" id="req_referente" data-save placeholder="es. Dott. Mario Bianchi">
+                    </div>
+                    <div class="field">
+                        <label for="req_email">Email / PEC</label>
+                        <input type="email" id="req_email" data-save placeholder="es. protocollo@ente.it">
+                    </div>
+                    <div class="field">
+                        <label for="req_tel">Telefono</label>
+                        <input type="tel" id="req_tel" data-save placeholder="es. +39 0382 123456">
+                    </div>
+                    <div class="field">
+                        <label for="req_data">Data Missione</label>
+                        <input type="date" id="req_data" data-save>
+                    </div>
+                    <div class="field">
+                        <label for="req_ora">Orario</label>
+                        <input type="text" id="req_ora" data-save placeholder="es. 09:00 - 12:30 (Locale)">
+                    </div>
+                    <div class="field span-2">
+                        <label for="req_zona">Zona Rossa / Riferimento D-Flight</label>
+                        <input type="text" id="req_zona" data-save placeholder="es. Zona Rossa ENAC / LI-R12 / LIML-ATZ (Max 45m AGL)">
+                    </div>
+                </div>
+
+                <div class="bottom-nav">
+                    <span style="font-size:0.82rem;color:#64748b;">Dron Flight &bull; Salvataggio automatico locale attivo</span>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(2)">Avanti: 2. ConOps &amp; CGA &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 2: CONOPS & CGA ================= -->
+        <section id="tab-2" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>2. ConOps &amp; CGA (Fltops_DO002r01 / ENAC LG-2023/005-UAS — Dron Flight)</span>
+                    <span class="step-badge">Passo 2 di 7</span>
+                </div>
+
+                <div class="grid-3" style="margin-bottom:14px;">
+                    <div class="field span-2">
+                        <label for="co_scenario">Scenario Operativo</label>
+                        <select id="co_scenario" data-save>
+                            <option value="EU-STS-01 (VLOS - Area controllata popolata)">EU-STS-01 (VLOS - Area controllata popolata)</option>
+                            <option value="EU-STS-02 (BVLOS - Con osservatori dello spazio aereo)">EU-STS-02 (BVLOS - Con osservatori dello spazio aereo)</option>
+                            <option value="Zona Rossa / Specific (SORA / PDRA)">Zona Rossa / Specific (SORA / PDRA)</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="co_regime">Regime di Volo</label>
+                        <select id="co_regime" data-save>
+                            <option value="VLOS">VLOS (Contatto visivo diretto)</option>
+                            <option value="BVLOS">BVLOS (Oltre contatto visivo)</option>
+                            <option value="EVLOS">EVLOS (Con osservatori)</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="co_quota">Quota Max (m AGL)</label>
+                        <input type="number" id="co_quota" data-save value="45">
+                    </div>
+                    <div class="field">
+                        <label for="co_raggio">Raggio Max (m)</label>
+                        <input type="number" id="co_raggio" data-save value="100">
+                    </div>
+                    <div class="field">
+                        <label for="co_durata">Durata Stimata (min)</label>
+                        <input type="number" id="co_durata" data-save value="25">
+                    </div>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:14px 0 8px 0;">1) ConOps — Parametri, Target &amp; UAS</h3>
+                <div class="field" style="margin-bottom:12px;">
+                    <label for="co_parametri">Target / Scopo della missione, parametri operativi e UAS a disposizione</label>
+                    <div class="help-box">
+                        <strong>A cosa serve:</strong> Definisce lo scopo operativo, il tipo di scenario Dron Flight, i limiti di volo e la macchina utilizzata.<br>
+                        <strong>Come compilarlo:</strong> Indica target e scopo della missione, quota massima AGL, raggio, durata, regime (VLOS/BVLOS) e modello di UAS impiegato.
+                    </div>
+                    <textarea id="co_parametri" data-save placeholder="es. Scenario EU-STS-01, ispezione strutturale e termica ponte, quota max 45 m AGL, raggio 100 m, durata 25 min, VLOS, DJI Matrice 4T Thermal..."></textarea>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:16px 0 8px 0;">2) CGA — Pianificazione Missione</h3>
+                <div class="grid-2">
+                    <div class="field span-2">
+                        <label for="co_restrizioni">Restrizioni, limiti e permessi da richiedere</label>
+                        <div class="help-box">
+                            <strong>A cosa serve:</strong> Identifica vincoli dello spazio aereo e a terra (NOTAM, ATZ/CTR, Prefettura, Ente gestore).<br>
+                            <strong>Come compilarlo:</strong> Riporta le restrizioni D-Flight, gli eventuali nulla osta richiesti e i limiti meteo (vento max, visibilità).
+                        </div>
+                        <textarea id="co_restrizioni" data-save placeholder="es. Nulla osta ENAC / Prefettura richiesto, divieto sorvolo assembramenti, vento max 10 m/s..."></textarea>
+                    </div>
+                    <div class="field span-2">
+                        <label for="co_kml">Riferimento file KML (decollo, osservazione, riporti)</label>
+                        <div class="help-box">
+                            <strong>A cosa serve:</strong> Documenta la traccia geografica condivisa con il team Dron Flight e gli enti.<br>
+                            <strong>Come compilarlo:</strong> Indica il nome del file KML e le posizioni principali (decollo/atterraggio, osservatori, punti di riporto).
+                        </div>
+                        <input type="text" id="co_kml" data-save placeholder="es. dronflight_missione_pavia.kml (Decollo: argine Nord; VO1: lato Sud; Riporto: ingresso area)">
+                    </div>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:16px 0 8px 0;">2) CGA — Procedure</h3>
+                <div class="grid-2">
+                    <div class="field">
+                        <label for="co_ruoli">Gestione, ruoli e nominativi</label>
+                        <div class="help-box"><strong>A cosa serve:</strong> Chiarisce chi dirige, chi pilota, chi osserva e chi presidia la sicurezza a terra.</div>
+                        <textarea id="co_ruoli" data-save placeholder="es. Mission Manager: ..., PIC: ..., Osservatore (VO): ..., Sicurezza a terra: ..."></textarea>
+                    </div>
+                    <div class="field">
+                        <label for="co_comunicazioni">Comunicazioni, sillabi e fraseologia</label>
+                        <div class="help-box"><strong>A cosa serve:</strong> Standardizza i messaggi radio per evitare malintesi in volo.</div>
+                        <textarea id="co_comunicazioni" data-save placeholder="es. Radio PMR Ch 4. Fraseologia: 'DECOLLO', 'IN QUOTA', 'TRAFFICO A ORE 12', 'ATTERRAGGIO', 'STOP IMMEDIATO'..."></textarea>
+                    </div>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:16px 0 8px 0;">2) CGA — Operazioni</h3>
+                <div class="grid-3">
+                    <div class="field">
+                        <label for="co_normali">Normali</label>
+                        <div class="help-box">Sequenza standard dal decollo al rientro.</div>
+                        <textarea id="co_normali" data-save placeholder="Controllo pre-volo, accensione, hover verifica comandi, missione, rientro e spegnimento..."></textarea>
+                    </div>
+                    <div class="field">
+                        <label for="co_contingency">Contingency</label>
+                        <div class="help-box">Anomalie gestibili senza incidente (vento forte, intrusione).</div>
+                        <textarea id="co_contingency" data-save placeholder="Arresto missione, hover, RTH manuale o automatico, gestione intrusi nell'area controllata..."></textarea>
+                    </div>
+                    <div class="field">
+                        <label for="co_emergenza">Emergenza</label>
+                        <div class="help-box">Situazioni critiche (rimando diretto all'ERP).</div>
+                        <textarea id="co_emergenza" data-save placeholder="Attivazione FTS/paracadute, atterraggio di emergenza, avvio procedure ERP Tabelle 3-4..."></textarea>
+                    </div>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:16px 0 8px 0;">Checklist Operative (Fltops_DO002r01 — Dron Flight)</h3>
+                <div class="checklist-grid">
+                    <label class="check-item"><input type="checkbox" id="ck_uas" data-save> UAS (manutenzione, assicurazione, QR D-Flight)</label>
+                    <label class="check-item"><input type="checkbox" id="ck_personnel" data-save> Personnel (attestati e abilitazioni in corso)</label>
+                    <label class="check-item"><input type="checkbox" id="ck_fattibilita" data-save> Verifica fattibilità missione (meteo, NOTAM, area)</label>
+                    <label class="check-item"><input type="checkbox" id="ck_briefing" data-save> Briefing pre-volo con tutto il team</label>
+                    <label class="check-item"><input type="checkbox" id="ck_debriefing" data-save> De-briefing post-volo e chiusura logbook</label>
+                </div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(1)">&larr; Indietro: Dati &amp; Ente</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(3)">Avanti: 3. ERP (Emergenze) &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 3: ERP (EMERGENZE) ================= -->
+        <section id="tab-3" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>3. ERP — Emergency Response Plan (AMC3.AS.SPEC.030(3)(e) / Reg. UE 2019/947 — Dron Flight)</span>
+                    <span class="step-badge">Passo 3 di 7</span>
+                </div>
+
+                <!-- Tabella 1 -->
+                <h3 style="font-size:0.95rem;color:#0284c7;margin-bottom:8px;">Tabella 1 – Contatti Interni per Emergenze (Dron Flight)</h3>
+                <div class="table-wrap">
+                    <table class="erp-table">
+                        <thead>
+                            <tr><th>Ruolo</th><th>Nome</th><th>Numero di Emergenza</th><th>E-Mail</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Mission Manager</strong></td>
+                                <td><input type="text" id="erp_t1_mm_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_mm_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_mm_mail" data-save value="dronflight.cl@gmail.com | volare@dronflight.it"></td>
+                            </tr>
+                            <tr>
+                                <td><strong>ERM / Operations Manager</strong></td>
+                                <td><input type="text" id="erp_t1_erm_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_erm_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_erm_mail" data-save placeholder="Email"></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Safety &amp; Security Manager</strong></td>
+                                <td><input type="text" id="erp_t1_ssm_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_ssm_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_ssm_mail" data-save placeholder="Email"></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Responsabile Tecnico</strong></td>
+                                <td><input type="text" id="erp_t1_rt_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_rt_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_rt_mail" data-save placeholder="Email"></td>
+                            </tr>
+                            <tr>
+                                <td><strong>PIC (Pilota in Comando)</strong></td>
+                                <td><input type="text" id="erp_t1_pic_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_pic_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_pic_mail" data-save placeholder="Email"></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Osservatore (VO)</strong></td>
+                                <td><input type="text" id="erp_t1_vo_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_vo_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_vo_mail" data-save placeholder="Email"></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Tabella 2 -->
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:18px 0 8px 0;">Tabella 2 – Contatti Esterni per Emergenza</h3>
+                <div class="table-wrap">
+                    <table class="erp-table">
+                        <thead>
+                            <tr><th>Ente / Servizio</th><th>Chiamare / Contatto</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td><strong>EMERGENZE GENERALI / MED / VVF / POL</strong></td><td><input type="text" id="erp_t2_112" data-save value="112"></td></tr>
+                            <tr><td><strong>ENAV S.p.A. (Autorità ATS Nazionale)</strong></td><td><input type="text" id="erp_t2_enav" data-save value="06.81.66.1"></td></tr>
+                            <tr><td><strong>ANSV (Agenzia Nazionale Sicurezza Volo)</strong></td><td><input type="text" id="erp_t2_ansv" data-save value="06 82078207 (H24) - safety.info@ansv.it"></td></tr>
+                            <tr><td><strong>ENAC</strong></td><td><input type="text" id="erp_t2_enac" data-save value="06 44596373-603-372 - protocollo@pec.enac.gov.it"></td></tr>
+                            <tr><td><strong>AUTORITÀ ATS LOCALE (Auto da Mappa)</strong></td><td><input type="text" id="erp_t2_ats_loc" data-save placeholder="Sincronizzato automaticamente dalla Mappa"></td></tr>
+                            <tr><td><strong>GESTORI AVIOSUPERFICI / ELISUPERFICI (Auto da Mappa)</strong></td><td><input type="text" id="erp_t2_avio" data-save placeholder="Sincronizzato automaticamente dalla Mappa"></td></tr>
+                            <tr><td><strong>POLIZIA LOCALE (Auto da Mappa)</strong></td><td><input type="text" id="erp_t2_pl" data-save placeholder="Sincronizzato automaticamente dalla Mappa"></td></tr>
+                            <tr><td><strong>PREFETTURA / QUESTURA / PUBBLICA SICUREZZA</strong></td><td><input type="text" id="erp_t2_ps" data-save placeholder="Sincronizzato automaticamente dalla Mappa"></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Tabelle 3 & 4 -->
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:18px 0 8px 0;">Tabelle 3 &amp; 4 – Emergenze Identificate &amp; Emergency Checklist</h3>
+
+                <div class="erp-case">
+                    <div class="erp-case-head">N°1 – Aviation accident / Serious incident (impatto con persone o mid-air collision)</div>
+                    <div class="erp-case-body">
+                        <label class="check-item"><input type="checkbox" id="erp_c1_1" data-save> Step #1: Chiamare immediatamente il 112 (ambulanza / soccorsi).</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c1_2" data-save> Step #2: Contattare Gestori / Responsabili / Referenti dell'Area e Dron Flight.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c1_3" data-save> Step #3: Mettere in sicurezza le persone in pericolo ed eseguire primo soccorso (se certificato).</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c1_4" data-save> Step #4: Segnalare ingombri su strada e garantire sicurezza dei soccorritori.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c1_5" data-save> Step #5: Compilare Emergency Form (Tab. 5), debriefing e report post-emergenza.</label>
+                    </div>
+                </div>
+
+                <div class="erp-case">
+                    <div class="erp-case-head">N°2 – Fuoco, esplosione o inquinamento</div>
+                    <div class="erp-case-body">
+                        <label class="check-item"><input type="checkbox" id="erp_c2_1" data-save> Step #1: Chiamare immediatamente i Vigili del Fuoco (112).</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c2_2" data-save> Step #2: Mettere in sicurezza persone, avvisare automobilisti e pedoni del pericolo.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c2_3" data-save> Step #3: Compilare Emergency Form, rimuovere residui solo se non sotto investigazione.</label>
+                    </div>
+                </div>
+
+                <div class="erp-case">
+                    <div class="erp-case-head">N°3 – Impatto con infrastruttura</div>
+                    <div class="erp-case-body">
+                        <label class="check-item"><input type="checkbox" id="erp_c3_1" data-save> Step #1: Chiamare i servizi di emergenza (se necessario) e mettere in sicurezza l'area.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c3_2" data-save> Step #2: Contattare il titolare/gestore dell'infrastruttura.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c3_3" data-save> Step #3: Compilare Emergency Form, debriefing e post-emergency report.</label>
+                    </div>
+                </div>
+
+                <div class="erp-case">
+                    <div class="erp-case-head">N°4 – Perdita di controllo / fly away (perdita GPS, FTS, GCS, RC link, Datalink)</div>
+                    <div class="erp-case-body">
+                        <label class="check-item"><input type="checkbox" id="erp_c4_1" data-save> Step #1: Tracciare direzione/percorso UAS e valutare presenza di persone o assembramenti.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c4_2" data-save> Step #2: Contattare Vigili del Fuoco / Enti / Gestori area (se necessario).</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c4_3" data-save> Step #3: Compilare Emergency Form, debriefing e verifica efficacia ERP.</label>
+                    </div>
+                </div>
+
+                <div class="erp-case">
+                    <div class="erp-case-head">N°5 – Incapacità del pilota UAS</div>
+                    <div class="erp-case-body">
+                        <label class="check-item"><input type="checkbox" id="erp_c5_1" data-save> Step #1: Attivare modalità RTH; se persiste contattare ente ATS e soccorsi (112).</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c5_2" data-save> Step #2: Assistere il pilota e compilare l'Emergency Form (Tabella 5).</label>
+                    </div>
+                </div>
+
+                <!-- Tabella 5 -->
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:18px 0 8px 0;">Tabella 5 – Emergency Form</h3>
+                <div class="grid-2">
+                    <div class="field"><label for="ef_data">Data</label><input type="date" id="ef_data" data-save></div>
+                    <div class="field"><label for="ef_ora">Orario</label><input type="time" id="ef_ora" data-save></div>
+                    <div class="field span-2"><label for="ef_info">Informatore (se presente)</label><input type="text" id="ef_info" data-save></div>
+                    <div class="field"><label for="ef_uas">UAS ID / Modello</label><input type="text" id="ef_uas" data-save></div>
+                    <div class="field"><label for="ef_luogo">Luogo evento</label><input type="text" id="ef_luogo" data-save></div>
+                    <div class="field span-2"><label for="ef_circostanze">Circostanze dell'evento</label><textarea id="ef_circostanze" data-save></textarea></div>
+                    <div class="field"><label for="ef_danni_pers">Conseguenze personale (danni fisici)</label><textarea id="ef_danni_pers" data-save></textarea></div>
+                    <div class="field"><label for="ef_danni_terzi">Conseguenze terze parti (persone/strutture)</label><textarea id="ef_danni_terzi" data-save></textarea></div>
+                    <div class="field span-2"><label for="ef_danni_uas">Conseguenze UAS (descrizione danno)</label><textarea id="ef_danni_uas" data-save></textarea></div>
+                </div>
+
+                <!-- Tabella 9 -->
+                <div style="display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px 0;">
+                    <h3 style="font-size:0.95rem;color:#0284c7;">Tabella 9 – Dichiarazione di conoscenza del documento (Dron Flight)</h3>
+                    <button type="button" class="btn btn-success btn-sm" onclick="aggiungiFirmaERP()">+ Aggiungi Riga</button>
+                </div>
+                <div id="erp-firme-container"></div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(2)">&larr; Indietro: ConOps &amp; CGA</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(4)">Avanti: 4. Mappa Missione &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 4: MAPPA MISSIONE ================= -->
+        <section id="tab-4" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>4. Mappa Missione (Default: Pavia 45.1847, 9.1582)</span>
+                    <span class="step-badge">Passo 4 di 7</span>
+                </div>
+
+                <div class="map-mode-row">
+                    <button type="button" id="mode-takeoff" class="btn btn-success btn-sm" onclick="impostaModoMappa('takeoff')">Imposta Punto Decollo</button>
+                    <button type="button" id="mode-wp" class="btn btn-secondary btn-sm" onclick="impostaModoMappa('wp')">Aggiungi Waypoint / Area</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="centraSuPavia()">Centra su Pavia</button>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="pulisciWaypoint()">Pulisci Waypoint</button>
+                </div>
+
+                <div id="map-box">Caricamento mappa in corso (puoi inserire le coordinate manualmente qui sotto).</div>
+
+                <div class="grid-3">
+                    <div class="field"><label for="m_lat">Latitudine Decollo</label><input type="text" id="m_lat" data-save value="45.1847"></div>
+                    <div class="field"><label for="m_lon">Longitudine Decollo</label><input type="text" id="m_lon" data-save value="9.1582"></div>
+                    <div class="field"><label for="m_quota">Quota AGL (m)</label><input type="number" id="m_quota" data-save value="45"></div>
+                    <div class="field"><label for="m_buffer">Buffer di Sicurezza (m)</label><input type="number" id="m_buffer" data-save value="45"></div>
+                    <div class="field"><label for="m_raggio">Raggio Operazioni (m)</label><input type="number" id="m_raggio" data-save value="100" oninput="aggiornaGraficaMappa()"></div>
+                    <div class="field"><label for="m_ostacoli">Note Ostacoli</label><input type="text" id="m_ostacoli" data-save placeholder="es. Tralicci, alberi 20m, cavi"></div>
+                </div>
+                <div style="margin-top:10px;font-size:0.84rem;color:#475569;" id="wp-summary">Waypoint inseriti: 0</div>
+
+                <!-- ENTI COINVOLTI RILEVATI AUTOMATICAMENTE -->
+                <div style="margin-top:22px;padding-top:18px;border-top:2px solid #e2e8f0;">
+                    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+                        <div>
+                            <h3 style="font-size:1rem;color:#0f172a;font-weight:800;">Enti Coinvolti Rilevati Automaticamente</h3>
+                            <p style="font-size:0.8rem;color:#475569;" id="geo-status">Clicca sulla mappa o premi "Rileva Enti da Coordinate" per individuare gli enti competenti.</p>
+                        </div>
+                        <div class="btn-group">
+                            <button type="button" class="btn btn-primary btn-sm" onclick="rilevaEntiDaCoordinate()">Rileva Enti da Coordinate</button>
+                            <button type="button" class="btn btn-success btn-sm" onclick="aggiungiEnteManuale()">+ Aggiungi Ente</button>
+                            <button type="button" class="btn btn-indigo btn-sm" onclick="sincronizzaEntiConERP()">Sincronizza ERP &amp; Email</button>
+                        </div>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="erp-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:48px;text-align:center;">Att.</th>
+                                    <th style="width:140px;">Categoria</th>
+                                    <th>Ente / Nome</th>
+                                    <th style="width:82px;">Dist.</th>
+                                    <th>Email / PEC</th>
+                                    <th>Telefono</th>
+                                    <th style="width:52px;text-align:center;">Elim.</th>
+                                </tr>
+                            </thead>
+                            <tbody id="enti-tbody">
+                                <tr><td colspan="7" style="text-align:center;color:#64748b;font-style:italic;padding:14px;">Premi "Rileva Enti da Coordinate" oppure clicca un punto sulla mappa.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(3)">&larr; Indietro: ERP</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(5)">Avanti: 5. Drone &amp; Attrezzature &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 5: DRONE & ATTREZZATURE ================= -->
+        <section id="tab-5" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>5. Drone &amp; Attrezzature di Terra</span>
+                    <span class="step-badge">Passo 5 di 7</span>
+                </div>
+
+                <div class="grid-2" style="margin-bottom:18px;">
+                    <div class="field">
+                        <label for="d_modello">Selezione Rapida Drone</label>
+                        <select id="d_modello" data-save onchange="gestisciAltroDrone()">
+                            <option value="DJI Matrice 4T Thermal">DJI Matrice 4T Thermal</option>
+                            <option value="DJI Air 3">DJI Air 3</option>
+                            <option value="DJI Air 3S">DJI Air 3S</option>
+                            <option value="DJI Mavic Pro Platinum">DJI Mavic Pro Platinum</option>
+                            <option value="DJI Neo 2">DJI Neo 2</option>
+                            <option value="DJI Inspire 1 v2.0">DJI Inspire 1 v2.0</option>
+                            <option value="Personalizzato">Personalizzato (inserisci sotto)</option>
+                        </select>
+                    </div>
+                    <div class="field" id="box-drone-altro" style="display:none;">
+                        <label for="d_altro">Modello Personalizzato</label>
+                        <input type="text" id="d_altro" data-save placeholder="Inserisci marca e modello">
+                    </div>
+                    <div class="field">
+                        <label for="d_sn">Matricola / Serial Number (S/N)</label>
+                        <input type="text" id="d_sn" data-save placeholder="es. 1581F6N8C234...">
+                    </div>
+                    <div class="field">
+                        <label for="d_classe">Classe C / MTOM</label>
+                        <input type="text" id="d_classe" data-save placeholder="es. C2 / 1.22 kg">
+                    </div>
+                    <div class="field">
+                        <label for="d_payload">Payload / Sensori</label>
+                        <input type="text" id="d_payload" data-save placeholder="es. Camera termica, RGB 4K, telemetro laser">
+                    </div>
+                    <div class="field">
+                        <label for="d_sicurezza">Paracadute / FTS</label>
+                        <input type="text" id="d_sicurezza" data-save placeholder="es. Non presente / Paracadute ASTM / FTS attivo">
+                    </div>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin-bottom:8px;">Checklist Attrezzature di Terra</h3>
+                <div class="checklist-grid">
+                    <label class="check-item"><input type="checkbox" id="eq_monitor" data-save> Monitor HDMI / RC Plus</label>
+                    <label class="check-item"><input type="checkbox" id="eq_radio" data-save> Radio Baofeng / VHF</label>
+                    <label class="check-item"><input type="checkbox" id="eq_coni" data-save> Coni e nastro delimitazione</label>
+                    <label class="check-item"><input type="checkbox" id="eq_estintore" data-save> Estintore / Kit primo soccorso</label>
+                    <label class="check-item"><input type="checkbox" id="eq_power" data-save> Power station</label>
+                    <label class="check-item"><input type="checkbox" id="eq_cartelli" data-save> Cartellonistica</label>
+                </div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(4)">&larr; Indietro: Mappa</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(6)">Avanti: 6. Team &amp; Sicurezza &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 6: TEAM & SICUREZZA ================= -->
+        <section id="tab-6" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>6. Team &amp; Sicurezza (Sezione rapida per duplicazione pratiche)</span>
+                    <span class="step-badge">Passo 6 di 7</span>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin-bottom:8px;">Pilota in Comando (PIC)</h3>
+                <div class="grid-2" style="margin-bottom:18px;">
+                    <div class="field"><label for="p_nome">Nome e Cognome PIC</label><input type="text" id="p_nome" data-save placeholder="es. Mario Rossi"></div>
+                    <div class="field"><label for="p_attestato">Attestati (A1-A3, A2, STS-01, STS-02, CRM, COM)</label><input type="text" id="p_attestato" data-save placeholder="es. A1-A3, A2, STS-01, STS-02, CRM, COM"></div>
+                    <div class="field"><label for="p_scad">Scadenza Attestato</label><input type="date" id="p_scad" data-save></div>
+                    <div class="field"><label for="p_contatti">Telefono / Email PIC</label><input type="text" id="p_contatti" data-save placeholder="+39 333... / email"></div>
+                </div>
+
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <h3 style="font-size:0.95rem;color:#0284c7;">Osservatori, Coordinatori e Addetti Sicurezza a Terra</h3>
+                    <button type="button" class="btn btn-success btn-sm" onclick="aggiungiMembro()">+ Aggiungi Membro</button>
+                </div>
+                <div id="team-container"></div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(5)">&larr; Indietro: Drone &amp; Attrezzature</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(7)">Avanti: 7. Riepilogo &amp; PDF &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 7: RIEPILOGO & PDF ================= -->
+        <section id="tab-7" class="tab-panel" style="display:none;">
+            <div class="card no-print">
+                <div class="card-title">
+                    <span>7. Riepilogo Operativo, Report PDF &amp; Invio Email — Dron Flight</span>
+                    <span class="step-badge">Passo 7 di 7</span>
+                </div>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-primary" onclick="window.print()">Scarica / Stampa Report PDF</button>
+                    <button type="button" class="btn btn-indigo" onclick="inviaEmailEnte()">Invia via Email agli Enti</button>
+                    <button type="button" class="btn btn-success" onclick="esportaJSON()">Esporta JSON</button>
+                    <button type="button" class="btn btn-secondary" onclick="salvaInArchivio()">Salva in Archivio</button>
+                </div>
+            </div>
+
+            <div id="dossier-preview" class="dossier-paper"></div>
+
+            <div class="bottom-nav no-print">
+                <button type="button" class="btn btn-secondary" onclick="vaiA(6)">&larr; Indietro: Team &amp; Sicurezza</button>
+                <button type="button" class="btn btn-primary" onclick="window.print()">Scarica / Stampa Report PDF</button>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="no-print">
+        <strong>Dron Flight</strong> &bull; www.dronflight.it &bull; dronflight.cl@gmail.com | volare@dronflight.it &bull; UAS Flight Ops Manager (Zona Rossa, ConOps &amp; ERP)
+    </footer>
+
+    <div id="toast"></div>
+
+    <!-- ================= LOGICA JAVASCRIPT ================= -->
+    <script>
+        var DRAFT_KEY = 'dronflight_ops_draft_v4';
+        var ARCHIVE_KEY = 'dronflight_ops_archive_v4';
+        var COUNTER_KEY = 'dronflight_ops_counter_v4';
+        var PIN_KEY = 'dronflight_pin';
+        var pinBuffer = '';
+        var appSbloccata = false;
+
+        /* ---- GESTIONE LOGIN & CAMBIO PIN ---- */
+        function getPinSalvato() {
+            var p = localStorage.getItem(PIN_KEY);
+            if (!p || !/^\d{4}$/.test(p)) {
+                localStorage.setItem(PIN_KEY, '2027');
+                return '2027';
+            }
+            return p;
+        }
+        function aggiornaPalliniPin() {
+            var dots = document.querySelectorAll('#pin-dots .pin-dot');
+            for (var i = 0; i < dots.length; i++) {
+                if (i < pinBuffer.length) dots[i].classList.add('filled');
+                else dots[i].classList.remove('filled');
+            }
+        }
+        function pinDigita(cifra) {
+            if (appSbloccata || pinBuffer.length >= 4) return;
+            pinBuffer += cifra;
+            var err = document.getElementById('pin-error');
+            if (err) err.textContent = '';
+            aggiornaPalliniPin();
+            if (pinBuffer.length === 4) {
+                setTimeout(pinVerifica, 120);
+            }
+        }
+        function pinCancella() {
+            if (appSbloccata || pinBuffer.length === 0) return;
+            pinBuffer = pinBuffer.slice(0, -1);
+            aggiornaPalliniPin();
+        }
+        function pinVerifica() {
+            if (pinBuffer.length !== 4) return;
+            if (pinBuffer === getPinSalvato()) {
+                appSbloccata = true;
+                var ov = document.getElementById('pin-overlay');
+                if (ov) ov.style.display = 'none';
+                pinBuffer = '';
+                aggiornaPalliniPin();
+                mostraToast('Accesso effettuato. Benvenuto in Dron Flight!');
+            } else {
+                var err = document.getElementById('pin-error');
+                if (err) err.textContent = 'PIN errato. Riprova.';
+                pinBuffer = '';
+                aggiornaPalliniPin();
+            }
+        }
+        function bloccaApp() {
+            appSbloccata = false;
+            pinBuffer = '';
+            aggiornaPalliniPin();
+            var err = document.getElementById('pin-error');
+            if (err) err.textContent = '';
+            var ov = document.getElementById('pin-overlay');
+            if (ov) ov.style.display = 'flex';
+        }
+        function apriModalePin() {
+            document.getElementById('pin_old').value = '';
+            document.getElementById('pin_new').value = '';
+            document.getElementById('pin_confirm').value = '';
+            var msg = document.getElementById('pin-modal-msg');
+            msg.style.color = '#dc2626';
+            msg.textContent = '';
+            document.getElementById('pin-modal').style.display = 'flex';
+        }
+        function chiudiModalePin() {
+            document.getElementById('pin-modal').style.display = 'none';
+        }
+        function salvaNuovoPin() {
+            var oldP = (document.getElementById('pin_old').value || '').trim();
+            var newP = (document.getElementById('pin_new').value || '').trim();
+            var confP = (document.getElementById('pin_confirm').value || '').trim();
+            var msg = document.getElementById('pin-modal-msg');
+
+            if (oldP !== getPinSalvato()) {
+                msg.style.color = '#dc2626';
+                msg.textContent = 'Il PIN attuale non è corretto.';
+                return;
+            }
+            if (!/^\d{4}$/.test(newP)) {
+                msg.style.color = '#dc2626';
+                msg.textContent = 'Il nuovo PIN deve essere di esattamente 4 cifre numeriche.';
+                return;
+            }
+            if (newP !== confP) {
+                msg.style.color = '#dc2626';
+                msg.textContent = 'La conferma del nuovo PIN non coincide.';
+                return;
+            }
+            localStorage.setItem(PIN_KEY, newP);
+            msg.style.color = '#059669';
+            msg.textContent = 'PIN aggiornato con successo!';
+            mostraToast('Codice PIN modificato con successo.');
+            setTimeout(chiudiModalePin, 700);
+        }
+
+        document.addEventListener('keydown', function (e) {
+            if (appSbloccata) return;
+            if (e.key >= '0' && e.key <= '9') {
+                pinDigita(e.key);
+            } else if (e.key === 'Backspace') {
+                pinCancella();
+            } else if (e.key === 'Enter') {
+                pinVerifica();
+            }
+        });
+    </script>
+</body>
+</html>
+```
