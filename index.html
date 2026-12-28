@@ -1,0 +1,1860 @@
+```html
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UAS Flight Ops Manager - Zona Rossa, ConOps &amp; ERP</title>
+
+    <!-- NAVIGAZIONE BLINDATA: definita all'inizio assoluto nel <head> -->
+    <script>
+        function vaiA(num) {
+            for (var i = 1; i <= 7; i++) {
+                var panel = document.getElementById('tab-' + i);
+                var btn = document.getElementById('nav-btn-' + i);
+                if (panel) {
+                    panel.style.display = (i === num) ? 'block' : 'none';
+                }
+                if (btn) {
+                    if (i === num) {
+                        btn.classList.add('active');
+                    } else {
+                        btn.classList.remove('active');
+                    }
+                }
+            }
+            window.scrollTo(0, 0);
+
+            try {
+                if (typeof salvaBozzaCorrente === 'function') salvaBozzaCorrente();
+            } catch (e) {}
+
+            // Lazy init della mappa Leaflet SOLO quando si apre la scheda 4
+            if (num === 4) {
+                try {
+                    if (typeof initMappaLazy === 'function') initMappaLazy();
+                } catch (e) {}
+            }
+
+            // Generazione live del dossier quando si apre la scheda 7
+            if (num === 7) {
+                try {
+                    if (typeof aggiornaRiepilogo === 'function') aggiornaRiepilogo();
+                } catch (e) {}
+            }
+        }
+    </script>
+
+    <!-- Leaflet CSS (non bloccante) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        :root {
+            --bg-page: #f1f5f9;
+            --bg-card: #ffffff;
+            --header-bg: #0f172a;
+            --accent: #0284c7;
+            --accent-hover: #0369a1;
+            --danger: #dc2626;
+            --success: #059669;
+            --indigo: #4f46e5;
+            --warning-bg: #fef3c7;
+            --warning-border: #d97706;
+            --warning-text: #78350f;
+            --text-main: #0f172a;
+            --text-muted: #475569;
+            --border: #cbd5e1;
+            --radius: 12px;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-page);
+            color: var(--text-main);
+            line-height: 1.5;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ================= HEADER & NAVBAR ================= */
+        .app-header {
+            background-color: var(--header-bg);
+            color: #ffffff;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.25);
+        }
+
+        .header-top {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 12px 16px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #dc2626, #0284c7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            font-weight: 800;
+            color: #fff;
+            flex-shrink: 0;
+        }
+
+        .brand h1 {
+            font-size: 1.05rem;
+            font-weight: 800;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .badge-zona {
+            background-color: var(--danger);
+            color: #fff;
+            font-size: 0.65rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            padding: 2px 8px;
+            border-radius: 999px;
+            letter-spacing: 0.5px;
+        }
+
+        .brand p {
+            font-size: 0.74rem;
+            color: #94a3b8;
+        }
+
+        .header-badges {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .code-pill {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.78rem;
+            background-color: rgba(2, 132, 199, 0.25);
+            color: #7dd3fc;
+            border: 1px solid rgba(125, 211, 252, 0.4);
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-weight: 700;
+        }
+
+        .save-pill {
+            font-size: 0.74rem;
+            background-color: rgba(5, 150, 105, 0.2);
+            color: #6ee7b7;
+            border: 1px solid rgba(110, 231, 183, 0.35);
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-weight: 600;
+        }
+
+        .top-nav {
+            background-color: #1e293b;
+            border-top: 1px solid #334155;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .top-nav-inner {
+            max-width: 1200px;
+            margin: 0 auto;
+            display: flex;
+            gap: 4px;
+            padding: 6px 12px 0 12px;
+            min-width: max-content;
+        }
+
+        .nav-btn {
+            background: transparent;
+            border: none;
+            border-bottom: 3px solid transparent;
+            color: #cbd5e1;
+            font-size: 0.83rem;
+            font-weight: 600;
+            padding: 10px 13px;
+            cursor: pointer;
+            white-space: nowrap;
+            border-radius: 8px 8px 0 0;
+            transition: background-color 0.15s, color 0.15s;
+            min-height: 44px;
+        }
+
+        .nav-btn:hover { background-color: rgba(255, 255, 255, 0.08); color: #fff; }
+        .nav-btn.active {
+            background-color: var(--bg-page);
+            color: var(--header-bg);
+            border-bottom-color: var(--accent);
+            font-weight: 700;
+        }
+
+        /* ================= CONTENITORE & CARD ================= */
+        main {
+            max-width: 1200px;
+            width: 100%;
+            margin: 0 auto;
+            padding: 20px 16px 40px 16px;
+            flex: 1;
+        }
+
+        .tab-panel { display: none; }
+
+        .card {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            margin-bottom: 18px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+        }
+
+        .card-title {
+            font-size: 1.08rem;
+            font-weight: 800;
+            color: var(--header-bg);
+            border-bottom: 2px solid #e2e8f0;
+            padding-bottom: 10px;
+            margin-bottom: 16px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .step-badge {
+            font-size: 0.72rem;
+            font-weight: 700;
+            background-color: #e0f2fe;
+            color: #0369a1;
+            padding: 3px 10px;
+            border-radius: 999px;
+            text-transform: uppercase;
+        }
+
+        .archive-box {
+            background: linear-gradient(to right, #f0f9ff, #e0f2fe);
+            border: 1px solid #7dd3fc;
+            border-radius: 10px;
+            padding: 16px;
+            margin-bottom: 18px;
+        }
+
+        .alert-red {
+            background-color: #fef2f2;
+            border-left: 4px solid var(--danger);
+            border-radius: 0 8px 8px 0;
+            padding: 12px 14px;
+            margin-bottom: 16px;
+            font-size: 0.88rem;
+            color: #7f1d1d;
+        }
+
+        .help-box {
+            background-color: var(--warning-bg);
+            border-left: 4px solid var(--warning-border);
+            border-radius: 0 8px 8px 0;
+            padding: 9px 12px;
+            margin-bottom: 6px;
+            font-size: 0.81rem;
+            color: var(--warning-text);
+        }
+
+        /* ================= GRIGLIE & INPUT ================= */
+        .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+        .span-2 { grid-column: span 2; }
+        .span-full { grid-column: 1 / -1; }
+
+        @media (max-width: 760px) {
+            .grid-2, .grid-3 { grid-template-columns: 1fr; }
+            .span-2 { grid-column: span 1; }
+        }
+
+        .field { display: flex; flex-direction: column; gap: 5px; }
+        .field label {
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            color: var(--text-muted);
+        }
+
+        input[type="text"],
+        input[type="email"],
+        input[type="tel"],
+        input[type="date"],
+        input[type="time"],
+        input[type="number"],
+        select,
+        textarea {
+            width: 100%;
+            background-color: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 10px 12px;
+            font-size: 0.93rem;
+            color: var(--text-main);
+            font-family: inherit;
+            outline: none;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+
+        input:focus, select:focus, textarea:focus {
+            background-color: #ffffff;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.18);
+        }
+
+        textarea { resize: vertical; min-height: 76px; }
+
+        /* ================= TABELLE ERP ================= */
+        .table-wrap { width: 100%; overflow-x: auto; margin-bottom: 10px; }
+        table.erp-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.86rem;
+            min-width: 620px;
+        }
+        table.erp-table th {
+            background-color: #0f172a;
+            color: #ffffff;
+            text-align: left;
+            padding: 9px 10px;
+            font-size: 0.76rem;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+        }
+        table.erp-table td {
+            border: 1px solid #cbd5e1;
+            padding: 6px 8px;
+            vertical-align: middle;
+            background-color: #ffffff;
+        }
+        table.erp-table td input {
+            padding: 6px 8px;
+            font-size: 0.86rem;
+            border-color: #e2e8f0;
+        }
+
+        .erp-case {
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            margin-bottom: 12px;
+            overflow: hidden;
+            background: #f8fafc;
+        }
+        .erp-case-head {
+            background-color: #1e293b;
+            color: #ffffff;
+            padding: 9px 14px;
+            font-size: 0.88rem;
+            font-weight: 700;
+        }
+        .erp-case-body {
+            padding: 10px 14px;
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 6px;
+        }
+
+        /* ================= CHECKLIST ================= */
+        .checklist-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .check-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 9px;
+            background-color: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 9px 11px;
+            cursor: pointer;
+            font-size: 0.86rem;
+            font-weight: 500;
+        }
+
+        .check-item input[type="checkbox"] {
+            width: 17px;
+            height: 17px;
+            margin-top: 2px;
+            accent-color: var(--accent);
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+
+        /* ================= PULSANTI ================= */
+        .bottom-nav {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-top: 20px;
+            padding-top: 16px;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            border: none;
+            border-radius: 9px;
+            padding: 11px 18px;
+            font-size: 0.9rem;
+            font-weight: 700;
+            cursor: pointer;
+            min-height: 44px;
+            transition: opacity 0.15s, transform 0.05s;
+            text-decoration: none;
+        }
+        .btn:active { transform: scale(0.98); }
+        .btn-primary { background-color: var(--accent); color: #fff; }
+        .btn-primary:hover { background-color: var(--accent-hover); }
+        .btn-secondary { background-color: #e2e8f0; color: #1e293b; }
+        .btn-secondary:hover { background-color: #cbd5e1; }
+        .btn-success { background-color: var(--success); color: #fff; }
+        .btn-indigo { background-color: var(--indigo); color: #fff; }
+        .btn-danger { background-color: var(--danger); color: #fff; }
+        .btn-sm { padding: 7px 12px; min-height: 36px; font-size: 0.82rem; }
+
+        /* ================= MAPPA ================= */
+        #map-box {
+            width: 100%;
+            height: 400px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background-color: #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            margin-bottom: 12px;
+            z-index: 1;
+        }
+
+        .map-mode-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+
+        /* ================= TEAM DINAMICO ================= */
+        .member-row {
+            background-color: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px;
+            margin-bottom: 10px;
+            display: grid;
+            grid-template-columns: 1.2fr 1.2fr 1.2fr auto;
+            gap: 10px;
+            align-items: end;
+        }
+        @media (max-width: 720px) { .member-row { grid-template-columns: 1fr; } }
+
+        /* ================= DOSSIER / STAMPA PDF ================= */
+        .dossier-paper {
+            background-color: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 28px;
+            color: #0f172a;
+        }
+
+        .dossier-head {
+            border-bottom: 3px solid #0f172a;
+            padding-bottom: 12px;
+            margin-bottom: 18px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .dossier-sec {
+            margin-bottom: 16px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid #e2e8f0;
+            break-inside: avoid;
+        }
+
+        .dossier-sec h3 {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #0284c7;
+            margin-bottom: 8px;
+        }
+
+        .dossier-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 5px 18px;
+            font-size: 0.86rem;
+        }
+        @media (max-width: 600px) { .dossier-grid { grid-template-columns: 1fr; } }
+
+        .dossier-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.78rem;
+            margin-top: 6px;
+        }
+        .dossier-table th, .dossier-table td {
+            border: 1px solid #cbd5e1;
+            padding: 5px 7px;
+            text-align: left;
+        }
+        .dossier-table th { background-color: #f1f5f9; font-weight: 700; }
+
+        .signatures {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 36px;
+            margin-top: 32px;
+            text-align: center;
+            font-size: 0.85rem;
+        }
+        .sig-line { border-top: 1px solid #475569; padding-top: 6px; }
+
+        footer {
+            text-align: center;
+            font-size: 0.76rem;
+            color: #64748b;
+            padding: 14px;
+            border-top: 1px solid #cbd5e1;
+            background-color: #ffffff;
+        }
+
+        #toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background-color: #0f172a;
+            color: #ffffff;
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 11px 16px;
+            border-radius: 8px;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+            display: none;
+            z-index: 9999;
+        }
+
+        /* ================= PRINT / PDF ================= */
+        @media print {
+            body { background: #fff !important; color: #000 !important; font-size: 10pt; }
+            .app-header, footer, .no-print, #toast { display: none !important; }
+            main { padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
+            .tab-panel { display: none !important; }
+            #tab-7 { display: block !important; }
+            .dossier-paper { border: none !important; box-shadow: none !important; padding: 0 !important; }
+            .page-break { page-break-before: always; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- ================= HEADER & 7 SCHEDE ================= -->
+    <header class="app-header no-print">
+        <div class="header-top">
+            <div class="brand">
+                <div class="brand-logo">&#9992;</div>
+                <div>
+                    <h1>UAS Flight Ops Manager <span class="badge-zona">Zona Rossa &bull; ConOps &bull; ERP</span></h1>
+                    <p>Standard DT Academy Fltops_DO002r01 / ENAC LG-2023/005-UAS / AMC3.AS.SPEC.030(3)(e)</p>
+                </div>
+            </div>
+            <div class="header-badges">
+                <span id="header-code" class="code-pill">REQ-2026-001</span>
+                <span id="save-pill" class="save-pill">&#10003; Salvato</span>
+            </div>
+        </div>
+
+        <nav class="top-nav" aria-label="Navigazione schede">
+            <div class="top-nav-inner">
+                <button type="button" id="nav-btn-1" class="nav-btn active" onclick="vaiA(1)">1. Dati &amp; Ente</button>
+                <button type="button" id="nav-btn-2" class="nav-btn" onclick="vaiA(2)">2. ConOps &amp; CGA</button>
+                <button type="button" id="nav-btn-3" class="nav-btn" onclick="vaiA(3)">3. ERP (Emergenze)</button>
+                <button type="button" id="nav-btn-4" class="nav-btn" onclick="vaiA(4)">4. Mappa Missione</button>
+                <button type="button" id="nav-btn-5" class="nav-btn" onclick="vaiA(5)">5. Drone &amp; Attrezzature</button>
+                <button type="button" id="nav-btn-6" class="nav-btn" onclick="vaiA(6)">6. Team &amp; Sicurezza</button>
+                <button type="button" id="nav-btn-7" class="nav-btn" onclick="vaiA(7)">7. Riepilogo &amp; PDF</button>
+            </div>
+        </nav>
+    </header>
+
+    <main>
+
+        <!-- ================= SCHEDA 1: DATI & ENTE + ARCHIVIO ================= -->
+        <section id="tab-1" class="tab-panel" style="display:block;">
+            <div class="archive-box">
+                <div style="font-size:0.88rem;font-weight:800;color:#0369a1;margin-bottom:10px;text-transform:uppercase;">
+                    Archivio Richieste Passate (Codice Progressivo Automatico)
+                </div>
+                <div class="grid-3" style="margin-bottom:10px;">
+                    <div class="field">
+                        <label for="archivio_search">Cerca per Codice / Ente / Titolo</label>
+                        <input type="text" id="archivio_search" oninput="renderArchivioSelect()" placeholder="es. REQ-2026 o Pavia...">
+                    </div>
+                    <div class="field span-2">
+                        <label for="archivio_select">Seleziona Pratica Salvata</label>
+                        <select id="archivio_select">
+                            <option value="">-- Nessuna pratica in archivio --</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="caricaPratica()">Carica Pratica</button>
+                    <button type="button" class="btn btn-indigo btn-sm" onclick="duplicaPerNuovoTeam()">Duplica per Nuovo Team/Pilota</button>
+                    <button type="button" class="btn btn-success btn-sm" onclick="salvaInArchivio()">Salva in Archivio</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="nuovaPratica()">Nuova Pratica</button>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <span>1. Dati Richiesta &amp; Ente / Privato Richiedente</span>
+                    <span class="step-badge">Passo 1 di 7</span>
+                </div>
+
+                <div class="grid-2">
+                    <div class="field">
+                        <label for="req_codice">Codice Progressivo Richiesta (Automatico)</label>
+                        <input type="text" id="req_codice" data-save readonly style="font-family:monospace;font-weight:700;background:#e0f2fe;color:#0369a1;">
+                    </div>
+                    <div class="field">
+                        <label for="req_tipo">Tipo Richiedente</label>
+                        <select id="req_tipo" data-save>
+                            <option value="Ente Pubblico">Ente Pubblico</option>
+                            <option value="Privato">Privato</option>
+                            <option value="Azienda">Azienda</option>
+                        </select>
+                    </div>
+                    <div class="field span-2">
+                        <label for="req_titolo">Oggetto / Titolo Missione</label>
+                        <input type="text" id="req_titolo" data-save placeholder="es. Ispezione Termografica Ponte Ticino - Pavia">
+                    </div>
+                    <div class="field">
+                        <label for="req_ente">Nome Ente / Privato Richiedente</label>
+                        <input type="text" id="req_ente" data-save placeholder="es. Comune di Pavia / Prefettura / Rossi S.r.l.">
+                    </div>
+                    <div class="field">
+                        <label for="req_referente">Referente</label>
+                        <input type="text" id="req_referente" data-save placeholder="es. Dott. Mario Bianchi">
+                    </div>
+                    <div class="field">
+                        <label for="req_email">Email Ente / Destinatari</label>
+                        <input type="email" id="req_email" data-save placeholder="es. ufficio.voli@ente.it">
+                    </div>
+                    <div class="field">
+                        <label for="req_tel">Telefono</label>
+                        <input type="tel" id="req_tel" data-save placeholder="es. +39 0382 123456">
+                    </div>
+                    <div class="field">
+                        <label for="req_data">Data Missione</label>
+                        <input type="date" id="req_data" data-save>
+                    </div>
+                    <div class="field">
+                        <label for="req_ora">Ora / Fascia Oraria Missione</label>
+                        <input type="text" id="req_ora" data-save placeholder="es. 09:00 - 12:30 (Locale)">
+                    </div>
+                    <div class="field span-2">
+                        <label for="req_zona">Zona Rossa / Riferimento D-Flight</label>
+                        <input type="text" id="req_zona" data-save placeholder="es. Zona Rossa ENAC / LI-R12 / LIML-ATZ (Max 45m AGL)">
+                    </div>
+                </div>
+
+                <div class="bottom-nav">
+                    <span style="font-size:0.83rem;color:#64748b;">Consiglio: usa "Salva in Archivio" per ritrovare questa pratica in futuro.</span>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(2)">Avanti: 2. ConOps &amp; CGA &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 2: CONOPS & CGA ================= -->
+        <section id="tab-2" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>2. ConOps &amp; CGA (DT Academy Fltops_DO002r01 / ENAC LG-2023/005-UAS)</span>
+                    <span class="step-badge">Passo 2 di 7</span>
+                </div>
+
+                <div class="field" style="margin-bottom:14px;">
+                    <label for="co_scenario">Scenario Operativo</label>
+                    <select id="co_scenario" data-save>
+                        <option value="EU-STS-01 (VLOS - Area controllata popolata)">EU-STS-01 (VLOS - Area controllata popolata)</option>
+                        <option value="EU-STS-02 (BVLOS - Con osservatori dello spazio aereo)">EU-STS-02 (BVLOS - Con osservatori dello spazio aereo)</option>
+                        <option value="Specific / Zona Rossa (SORA / PDRA)">Specific / Zona Rossa (SORA / PDRA)</option>
+                    </select>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:14px 0 8px 0;">1) ConOps</h3>
+                <div class="grid-2">
+                    <div class="field span-2">
+                        <label for="co_parametri">Parametri di missione, Target/Obiettivo e UAS a disposizione</label>
+                        <div class="help-box">
+                            <strong>A cosa serve:</strong> Definisce lo scopo operativo, il tipo di scenario, i limiti di volo e la macchina utilizzata.<br>
+                            <strong>Come compilarlo:</strong> Indica target/obiettivo della missione, quota massima AGL, distanza dal pilota, velocità, regime (VLOS/BVLOS) e il modello di UAS impiegato.
+                        </div>
+                        <textarea id="co_parametri" data-save placeholder="es. Scenario EU-STS-01, target ispezione struttura ponte, quota max 45 m AGL, velocità max 5 m/s, VLOS, UAS DJI Matrice 4T..."></textarea>
+                    </div>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:16px 0 8px 0;">2) CGA - Pianificazione Missione</h3>
+                <div class="grid-2">
+                    <div class="field span-2">
+                        <label for="co_restrizioni">Restrizioni, limiti ed eventuali permessi da richiedere</label>
+                        <div class="help-box">
+                            <strong>A cosa serve:</strong> Identifica i vincoli dello spazio aereo e a terra (NOTAM, ATZ/CTR, Prefettura, proprietario).<br>
+                            <strong>Come compilarlo:</strong> Riporta le restrizioni D-Flight, gli eventuali nulla osta richiesti e i limiti meteo (vento max, visibilità).
+                        </div>
+                        <textarea id="co_restrizioni" data-save placeholder="es. Nulla osta ENAC / Prefettura richiesto, divieto sorvolo assembramenti, vento max 10 m/s..."></textarea>
+                    </div>
+                    <div class="field span-2">
+                        <label for="co_kml">Riferimento KML missione (punti di decollo, osservazione, riporti)</label>
+                        <div class="help-box">
+                            <strong>A cosa serve:</strong> Documenta la traccia geografica condivisa con il team e gli enti.<br>
+                            <strong>Come compilarlo:</strong> Indica il nome del file KML e le posizioni principali (punto di decollo/atterraggio, postazioni osservatori, punti di riporto).
+                        </div>
+                        <input type="text" id="co_kml" data-save placeholder="es. missione_pavia_v01.kml (Home: argine Nord; VO1: lato Sud; Punto riporto: ingresso parco)">
+                    </div>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:16px 0 8px 0;">2) CGA - Procedure</h3>
+                <div class="grid-2">
+                    <div class="field">
+                        <label for="co_ruoli">Gestione, ruoli e nominativi</label>
+                        <div class="help-box"><strong>A cosa serve:</strong> Chiarisce chi comanda, chi osserva e chi presidia l'area a terra.</div>
+                        <textarea id="co_ruoli" data-save placeholder="es. Mission Manager: ..., PIC: ..., Osservatore (VO): ..., Sicurezza a terra: ..."></textarea>
+                    </div>
+                    <div class="field">
+                        <label for="co_comunicazioni">Comunicazioni, sillabi e fraseologia</label>
+                        <div class="help-box"><strong>A cosa serve:</strong> Standardizza i messaggi radio per evitare malintesi in volo.</div>
+                        <textarea id="co_comunicazioni" data-save placeholder="es. Radio PMR Ch 4. Fraseologia standard: 'DECOLLO', 'IN QUOTA', 'TRAFFICO A ORE 12', 'ATTERRAGGIO', 'STOP IMMEDIATO'..."></textarea>
+                    </div>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:16px 0 8px 0;">2) CGA - Operazioni</h3>
+                <div class="grid-3">
+                    <div class="field">
+                        <label for="co_normali">Normali</label>
+                        <div class="help-box">Sequenza standard dal decollo al rientro.</div>
+                        <textarea id="co_normali" data-save placeholder="Controllo pre-volo, accensione, hover verifica comandi, missione, rientro e spegnimento..."></textarea>
+                    </div>
+                    <div class="field">
+                        <label for="co_contingency">Contingency</label>
+                        <div class="help-box">Anomalie gestibili senza incidente (es. vento forte, intrusione).</div>
+                        <textarea id="co_contingency" data-save placeholder="Rallentamento/arresto missione, hover, RTH manuale o automatico, allontanamento intrusi..."></textarea>
+                    </div>
+                    <div class="field">
+                        <label for="co_emergenza">Emergenza</label>
+                        <div class="help-box">Situazioni critiche (rimando diretto all'ERP).</div>
+                        <textarea id="co_emergenza" data-save placeholder="Attivazione FTS/paracadute, atterraggio di emergenza, avvio procedure ERP Tabella 4..."></textarea>
+                    </div>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:16px 0 8px 0;">Checklist Operative (Fltops_DO002r01)</h3>
+                <div class="checklist-grid">
+                    <label class="check-item"><input type="checkbox" id="ck_uas" data-save> UAS (manutenzione, assicurazione, QR D-Flight)</label>
+                    <label class="check-item"><input type="checkbox" id="ck_personnel" data-save> Personnel (attestati, abilitazioni in corso)</label>
+                    <label class="check-item"><input type="checkbox" id="ck_fattibilita" data-save> Verifica fattibilità missione (meteo, NOTAM, area)</label>
+                    <label class="check-item"><input type="checkbox" id="ck_briefing" data-save> Briefing pre-volo con tutto il team</label>
+                    <label class="check-item"><input type="checkbox" id="ck_debriefing" data-save> De-briefing post-volo e chiusura logbook</label>
+                </div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(1)">&larr; Indietro: Dati &amp; Ente</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(3)">Avanti: 3. ERP (Emergenze) &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 3: ERP (EMERGENZE) ================= -->
+        <section id="tab-3" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>3. ERP - Emergency Response Plan (AMC3.AS.SPEC.030(3)(e))</span>
+                    <span class="step-badge">Passo 3 di 7</span>
+                </div>
+
+                <!-- Tabella 1 -->
+                <h3 style="font-size:0.95rem;color:#0284c7;margin-bottom:8px;">Tabella 1 - Contatti Interni per Emergenze</h3>
+                <div class="table-wrap">
+                    <table class="erp-table">
+                        <thead>
+                            <tr><th>Ruolo</th><th>Nome</th><th>Numero di Emergenza</th><th>E-Mail</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Mission Manager</strong></td>
+                                <td><input type="text" id="erp_t1_mm_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_mm_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_mm_mail" data-save placeholder="Email"></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Emergency Response / Operations Manager</strong></td>
+                                <td><input type="text" id="erp_t1_erm_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_erm_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_erm_mail" data-save placeholder="Email"></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Safety &amp; Security Manager</strong></td>
+                                <td><input type="text" id="erp_t1_ssm_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_ssm_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_ssm_mail" data-save placeholder="Email"></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Responsabile Tecnico</strong></td>
+                                <td><input type="text" id="erp_t1_rt_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_rt_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_rt_mail" data-save placeholder="Email"></td>
+                            </tr>
+                            <tr>
+                                <td><strong>PIC (Pilota in Comando)</strong></td>
+                                <td><input type="text" id="erp_t1_pic_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_pic_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_pic_mail" data-save placeholder="Email"></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Assistente / Osservatore</strong></td>
+                                <td><input type="text" id="erp_t1_vo_nome" data-save placeholder="Nome"></td>
+                                <td><input type="text" id="erp_t1_vo_tel" data-save placeholder="Tel"></td>
+                                <td><input type="email" id="erp_t1_vo_mail" data-save placeholder="Email"></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Tabella 2 -->
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:18px 0 8px 0;">Tabella 2 - Contatti Esterni per Emergenza</h3>
+                <div class="table-wrap">
+                    <table class="erp-table">
+                        <thead>
+                            <tr><th>Per</th><th>Chiamare / Contatto</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td><strong>EMERGENZA MEDICA / AMBULANZA</strong></td><td><input type="text" id="erp_t2_med" data-save value="112"></td></tr>
+                            <tr><td><strong>VIGILI DEL FUOCO</strong></td><td><input type="text" id="erp_t2_vvf" data-save value="112"></td></tr>
+                            <tr><td><strong>POLIZIA</strong></td><td><input type="text" id="erp_t2_pol" data-save value="112"></td></tr>
+                            <tr><td><strong>EMERGENZE GENERALI</strong></td><td><input type="text" id="erp_t2_gen" data-save value="112"></td></tr>
+                            <tr><td><strong>AUTORITÀ ATS NAZIONALE (ENAV S.p.A.)</strong></td><td><input type="text" id="erp_t2_ats_naz" data-save value="ENAV S.p.A. 06.81.66.1"></td></tr>
+                            <tr><td><strong>ANSV (Agenzia Nazionale Sicurezza Volo)</strong></td><td><input type="text" id="erp_t2_ansv" data-save value="06 82078207 (H24) safety.info@ansv.it"></td></tr>
+                            <tr><td><strong>ENAC</strong></td><td><input type="text" id="erp_t2_enac" data-save value="06 44596373-603-372 protocollo@pec.enac.gov.it"></td></tr>
+                            <tr><td><strong>AUTORITÀ ATS LOCALE</strong></td><td><input type="text" id="erp_t2_ats_loc" data-save placeholder="Inserire torre/ATS locale se applicabile"></td></tr>
+                            <tr><td><strong>GESTORI AVIOSUPERFICI / ELISUPERFICI</strong></td><td><input type="text" id="erp_t2_avio" data-save placeholder="Nome gestore e telefono"></td></tr>
+                            <tr><td><strong>POLIZIA LOCALE</strong></td><td><input type="text" id="erp_t2_pl" data-save placeholder="Comando Polizia Locale e telefono"></td></tr>
+                            <tr><td><strong>CARABINIERI</strong></td><td><input type="text" id="erp_t2_cc" data-save placeholder="Stazione Carabinieri e telefono"></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Tabelle 3 & 4 -->
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:18px 0 8px 0;">Tabelle 3 &amp; 4 - Emergenze Identificate &amp; Emergency Checklist</h3>
+
+                <div class="erp-case">
+                    <div class="erp-case-head">N°1 - Aviation accident / Serious incident (impatto con persone o mid-air collision)</div>
+                    <div class="erp-case-body">
+                        <label class="check-item"><input type="checkbox" id="erp_c1_1" data-save> Step #1: Chiamare immediatamente l'ambulanza (112).</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c1_2" data-save> Step #2: Contattare Gestori / Responsabili / Referenti dell'Area.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c1_3" data-save> Step #3: Mettere in sicurezza le persone in pericolo ed eseguire primo soccorso (se certificato).</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c1_4" data-save> Step #4: Segnalare eventuale ingombro su strada e garantire sicurezza dei soccorritori.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c1_5" data-save> Step #5: Raccogliere dati per Emergency Form (Tab. 5), fare debriefing e report post-emergenza.</label>
+                    </div>
+                </div>
+
+                <div class="erp-case">
+                    <div class="erp-case-head">N°2 - Fuoco, esplosione o inquinamento</div>
+                    <div class="erp-case-body">
+                        <label class="check-item"><input type="checkbox" id="erp_c2_1" data-save> Step #1: Chiamare immediatamente i Vigili del Fuoco (112).</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c2_2" data-save> Step #2: Mettere in sicurezza persone, avvisare automobilisti/pedoni del pericolo.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c2_3" data-save> Step #3: Compilare Emergency Form, rimuovere residui solo se non sotto investigazione, debriefing.</label>
+                    </div>
+                </div>
+
+                <div class="erp-case">
+                    <div class="erp-case-head">N°3 - Impatto con infrastruttura</div>
+                    <div class="erp-case-body">
+                        <label class="check-item"><input type="checkbox" id="erp_c3_1" data-save> Step #1: Chiamare i servizi di emergenza (se necessario) e mettere in sicurezza l'area.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c3_2" data-save> Step #2: Contattare il titolare/gestore dell'infrastruttura.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c3_3" data-save> Step #3: Compilare Emergency Form, debriefing e post-emergency report.</label>
+                    </div>
+                </div>
+
+                <div class="erp-case">
+                    <div class="erp-case-head">N°4 - Perdita di controllo dell'UAS e fly away (perdita GPS, FTS, GCS, RC link, Datalink)</div>
+                    <div class="erp-case-body">
+                        <label class="check-item"><input type="checkbox" id="erp_c4_1" data-save> Step #1: Tracciare direzione e percorso dell'UAS e valutare presenza di persone/assembramenti.</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c4_2" data-save> Step #2: Contattare Vigili del Fuoco / Enti / Gestori area (se necessario).</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c4_3" data-save> Step #3: Compilare Emergency Form, debriefing e verifica efficacia ERP.</label>
+                    </div>
+                </div>
+
+                <div class="erp-case">
+                    <div class="erp-case-head">N°5 - Incapacità del pilota UAS responsabile dell'operazione</div>
+                    <div class="erp-case-body">
+                        <label class="check-item"><input type="checkbox" id="erp_c5_1" data-save> Step #1: Attivare modalità RTH; se il problema persiste contattare ente ATS e soccorsi (112).</label>
+                        <label class="check-item"><input type="checkbox" id="erp_c5_2" data-save> Step #2: Assistere il pilota e compilare l'Emergency Form (Tabella 5).</label>
+                    </div>
+                </div>
+
+                <!-- Tabella 5 -->
+                <h3 style="font-size:0.95rem;color:#0284c7;margin:18px 0 8px 0;">Tabella 5 - Emergency Form (da compilare in caso di evento)</h3>
+                <div class="grid-2">
+                    <div class="field"><label for="ef_data">Data</label><input type="date" id="ef_data" data-save></div>
+                    <div class="field"><label for="ef_ora">Orario</label><input type="time" id="ef_ora" data-save></div>
+                    <div class="field span-2"><label for="ef_info">Dettagli informatore (se presente)</label><input type="text" id="ef_info" data-save></div>
+                    <div class="field"><label for="ef_uas">Dettagli / ID UAS</label><input type="text" id="ef_uas" data-save></div>
+                    <div class="field"><label for="ef_luogo">Luogo incidente</label><input type="text" id="ef_luogo" data-save></div>
+                    <div class="field span-2"><label for="ef_circostanze">Brevi circostanze dell'incidente</label><textarea id="ef_circostanze" data-save></textarea></div>
+                    <div class="field"><label for="ef_danni_pers">Conseguenze per il personale (danni fisici)</label><textarea id="ef_danni_pers" data-save></textarea></div>
+                    <div class="field"><label for="ef_danni_terzi">Conseguenze per terze parti (persone/strutture)</label><textarea id="ef_danni_terzi" data-save></textarea></div>
+                    <div class="field"><label for="ef_danni_uas">Conseguenze all'UAS (descrizione danno)</label><textarea id="ef_danni_uas" data-save></textarea></div>
+                    <div class="field"><label for="ef_altro">Altre informazioni</label><textarea id="ef_altro" data-save></textarea></div>
+                </div>
+
+                <!-- Tabella 9 -->
+                <div style="display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px 0;">
+                    <h3 style="font-size:0.95rem;color:#0284c7;">Tabella 9 - Dichiarazione di conoscenza del documento</h3>
+                    <button type="button" class="btn btn-success btn-sm" onclick="aggiungiFirmaERP()">+ Aggiungi Riga</button>
+                </div>
+                <div id="erp-firme-container"></div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(2)">&larr; Indietro: ConOps &amp; CGA</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(4)">Avanti: 4. Mappa Missione &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 4: MAPPA MISSIONE ================= -->
+        <section id="tab-4" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>4. Mappa Missione (Default: Pavia 45.1847, 9.1582)</span>
+                    <span class="step-badge">Passo 4 di 7</span>
+                </div>
+
+                <div class="map-mode-row">
+                    <button type="button" id="mode-takeoff" class="btn btn-success btn-sm" onclick="impostaModoMappa('takeoff')">Imposta Punto Decollo</button>
+                    <button type="button" id="mode-wp" class="btn btn-secondary btn-sm" onclick="impostaModoMappa('wp')">Aggiungi Waypoint / Area</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="centraSuPavia()">Centra su Pavia</button>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="pulisciWaypoint()">Pulisci Waypoint</button>
+                </div>
+
+                <div id="map-box">Caricamento mappa in corso (puoi sempre inserire le coordinate manualmente qui sotto).</div>
+
+                <div class="grid-3">
+                    <div class="field"><label for="m_lat">Latitudine Decollo</label><input type="text" id="m_lat" data-save value="45.1847"></div>
+                    <div class="field"><label for="m_lon">Longitudine Decollo</label><input type="text" id="m_lon" data-save value="9.1582"></div>
+                    <div class="field"><label for="m_quota">Quota AGL (m)</label><input type="number" id="m_quota" data-save value="45"></div>
+                    <div class="field"><label for="m_buffer">Buffer di Sicurezza (m)</label><input type="number" id="m_buffer" data-save value="45"></div>
+                    <div class="field"><label for="m_raggio">Raggio Operazioni (m)</label><input type="number" id="m_raggio" data-save value="100" oninput="aggiornaGraficaMappa()"></div>
+                    <div class="field"><label for="m_ostacoli">Note Ostacoli</label><input type="text" id="m_ostacoli" data-save placeholder="es. Tralicci, alberi 20m, cavi"></div>
+                </div>
+                <div style="margin-top:10px;font-size:0.84rem;color:#475569;" id="wp-summary">Waypoint inseriti: 0</div>
+
+                <!-- PANNELLO ENTI COINVOLTI RILEVATI AUTOMATICAMENTE -->
+                <div style="margin-top:22px;padding-top:18px;border-top:2px solid #e2e8f0;">
+                    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+                        <div>
+                            <h3 style="font-size:1rem;color:#0f172a;font-weight:800;">Enti Coinvolti Rilevati Automaticamente</h3>
+                            <p style="font-size:0.8rem;color:#475569;" id="geo-status">In attesa di rilevamento coordinate... Clicca sulla mappa o premi "Rileva Enti da Coordinate".</p>
+                        </div>
+                        <div class="btn-group">
+                            <button type="button" class="btn btn-primary btn-sm" onclick="rilevaEntiDaCoordinate()">&#128269; Rileva Enti da Coordinate</button>
+                            <button type="button" class="btn btn-success btn-sm" onclick="aggiungiEnteManuale()">+ Aggiungi Ente</button>
+                            <button type="button" class="btn btn-indigo btn-sm" onclick="sincronizzaEntiConERP()">Sincronizza con ERP &amp; Email</button>
+                        </div>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="erp-table" id="enti-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:42px;text-align:center;">Attivo</th>
+                                    <th style="width:140px;">Categoria</th>
+                                    <th>Ente / Nome</th>
+                                    <th style="width:80px;">Dist.</th>
+                                    <th>Email / PEC</th>
+                                    <th>Telefono</th>
+                                    <th style="width:50px;text-align:center;">Elim.</th>
+                                </tr>
+                            </thead>
+                            <tbody id="enti-tbody">
+                                <tr><td colspan="7" style="text-align:center;color:#64748b;font-style:italic;padding:14px;">Premi "Rileva Enti da Coordinate" oppure clicca un punto sulla mappa.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p style="font-size:0.78rem;color:#64748b;margin-top:6px;">
+                        Nota: gli enti selezionati (checkbox attiva) vengono sincronizzati automaticamente con la <strong>Tabella 2 dell'ERP</strong>, il campo <strong>Email Ente/Destinatari</strong> (Scheda 1 &amp; invio email Scheda 7) e il <strong>Report PDF</strong>.
+                    </p>
+                </div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(4)">&larr; Indietro: Mappa</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(6)">Avanti: 6. Team &amp; Sicurezza &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 6: TEAM & SICUREZZA ================= -->
+        <section id="tab-6" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>6. Team &amp; Sicurezza (Sezione rapida per duplicazione pratiche)</span>
+                    <span class="step-badge">Passo 6 di 7</span>
+                </div>
+
+                <h3 style="font-size:0.95rem;color:#0284c7;margin-bottom:8px;">Pilota in Comando (PIC)</h3>
+                <div class="grid-2" style="margin-bottom:18px;">
+                    <div class="field"><label for="p_nome">Nome e Cognome PIC</label><input type="text" id="p_nome" data-save placeholder="es. Mario Rossi"></div>
+                    <div class="field"><label for="p_attestato">Attestati (A1-A3 / A2 / STS)</label><input type="text" id="p_attestato" data-save placeholder="es. ITA-RP-001234"></div>
+                    <div class="field"><label for="p_scad">Scadenza Attestato</label><input type="date" id="p_scad" data-save></div>
+                    <div class="field"><label for="p_contatti">Telefono / Email PIC</label><input type="text" id="p_contatti" data-save placeholder="+39 333... / email"></div>
+                </div>
+
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <h3 style="font-size:0.95rem;color:#0284c7;">Membri Team (Osservatori, Coordinatori, Sicurezza a Terra)</h3>
+                    <button type="button" class="btn btn-success btn-sm" onclick="aggiungiMembro()">+ Aggiungi Membro</button>
+                </div>
+                <div id="team-container"></div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(5)">&larr; Indietro: Drone &amp; Attrezzature</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(7)">Avanti: 7. Riepilogo &amp; PDF &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 7: RIEPILOGO & PDF ================= -->
+        <section id="tab-7" class="tab-panel" style="display:none;">
+            <div class="card no-print">
+                <div class="card-title">
+                    <span>7. Riepilogo Completo, Report PDF &amp; Invio Email</span>
+                    <span class="step-badge">Passo 7 di 7</span>
+                </div>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-primary" onclick="window.print()">Scarica / Stampa Report PDF</button>
+                    <button type="button" class="btn btn-indigo" onclick="inviaEmailEnte()">Invia via Email agli Enti</button>
+                    <button type="button" class="btn btn-success" onclick="salvaInArchivio()">Salva Pratica in Archivio</button>
+                </div>
+            </div>
+
+            <div id="dossier-preview" class="dossier-paper"></div>
+
+            <div class="bottom-nav no-print">
+                <button type="button" class="btn btn-secondary" onclick="vaiA(6)">&larr; Indietro: Team &amp; Sicurezza</button>
+                <button type="button" class="btn btn-primary" onclick="window.print()">Scarica / Stampa Report PDF</button>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="no-print">
+        UAS Flight Ops Manager &bull; Zona Rossa, ConOps &amp; ERP &bull; Salvataggio automatico locale in localStorage.
+    </footer>
+
+    <div id="toast"></div>
+
+    <!-- ================= LOGICA JAVASCRIPT ================= -->
+    <script>
+        var DRAFT_KEY = 'uas_ops_draft_v3';
+        var ARCHIVE_KEY = 'uas_ops_archive_v3';
+        var COUNTER_KEY = 'uas_ops_counter_v3';
+
+        var teamMembers = [];
+        var erpFirme = [];
+        var waypoints = [];
+        var entiRilevati = [];
+        var geoInfo = { comune: '', provincia: '', regione: '', fonte: '' };
+        var mapObj = null, takeoffMarker = null, areaCircle = null, wpPolyline = null, wpMarkers = [];
+        var mapMode = 'takeoff';
+        var leafletLoading = false;
+
+        /* ---- DATABASE INTEGRATO ENTI PUBBLICI & AERONAUTICI (Lombardia & principali aree IT) ---- */
+        var DB_ENTI_PROVINCE = {
+            'Pavia': {
+                lat: 45.1847, lon: 9.1582, regione: 'Lombardia',
+                prefettura: { nome: 'Prefettura - UTG di Pavia', email: 'protocollo.prefpv@pec.interno.it', tel: '0382 5121' },
+                questura: { nome: 'Questura di Pavia (Pubblica Sicurezza)', email: 'dipps158.00f0@pecps.poliziadistato.it', tel: '0382 5121' },
+                poliziaLocale: { nome: 'Polizia Locale di Pavia', email: 'polizialocale@comune.pv.it', tel: '0382 399411' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Lombardia (Linate/Malpensa)', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            },
+            'Milano': {
+                lat: 45.4642, lon: 9.1900, regione: 'Lombardia',
+                prefettura: { nome: 'Prefettura - UTG di Milano', email: 'protocollo.prefmi@pec.interno.it', tel: '02 77581' },
+                questura: { nome: 'Questura di Milano (Pubblica Sicurezza)', email: 'dipps146.00f0@pecps.poliziadistato.it', tel: '02 62261' },
+                poliziaLocale: { nome: 'Polizia Locale di Milano', email: 'pl.comando@comune.milano.it', tel: '02 0208' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Lombardia', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            },
+            'Lodi': {
+                lat: 45.3139, lon: 9.5034, regione: 'Lombardia',
+                prefettura: { nome: 'Prefettura - UTG di Lodi', email: 'protocollo.preflo@pec.interno.it', tel: '0371 4531' },
+                questura: { nome: 'Questura di Lodi', email: 'dipps139.00f0@pecps.poliziadistato.it', tel: '0371 4541' },
+                poliziaLocale: { nome: 'Polizia Locale di Lodi', email: 'polizialocale@comune.lodi.it', tel: '0371 409409' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Lombardia', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            },
+            'Cremona': {
+                lat: 45.1333, lon: 10.0227, regione: 'Lombardia',
+                prefettura: { nome: 'Prefettura - UTG di Cremona', email: 'protocollo.prefcr@pec.interno.it', tel: '0372 4881' },
+                questura: { nome: 'Questura di Cremona', email: 'dipps126.00f0@pecps.poliziadistato.it', tel: '0372 4881' },
+                poliziaLocale: { nome: 'Polizia Locale di Cremona', email: 'polizialocale@comune.cremona.it', tel: '0372 407440' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Lombardia', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            },
+            'Monza e della Brianza': {
+                lat: 45.5845, lon: 9.2744, regione: 'Lombardia',
+                prefettura: { nome: 'Prefettura - UTG di Monza e della Brianza', email: 'protocollo.prefmb@pec.interno.it', tel: '039 24101' },
+                questura: { nome: 'Questura di Monza e della Brianza', email: 'dipps1a2.00f0@pecps.poliziadistato.it', tel: '039 26271' },
+                poliziaLocale: { nome: 'Polizia Locale di Monza', email: 'polizialocale@comune.monza.it', tel: '039 28161' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Lombardia', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            },
+            'Bergamo': {
+                lat: 45.6983, lon: 9.6773, regione: 'Lombardia',
+                prefettura: { nome: 'Prefettura - UTG di Bergamo', email: 'protocollo.prefbg@pec.interno.it', tel: '035 2761' },
+                questura: { nome: 'Questura di Bergamo', email: 'dipps113.00f0@pecps.poliziadistato.it', tel: '035 2761' },
+                poliziaLocale: { nome: 'Polizia Locale di Bergamo', email: 'polizialocale@comune.bergamo.it', tel: '035 399559' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Bergamo/Orio', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            },
+            'Brescia': {
+                lat: 45.5416, lon: 10.2118, regione: 'Lombardia',
+                prefettura: { nome: 'Prefettura - UTG di Brescia', email: 'protocollo.prefbs@pec.interno.it', tel: '030 37491' },
+                questura: { nome: 'Questura di Brescia', email: 'dipps116.00f0@pecps.poliziadistato.it', tel: '030 37441' },
+                poliziaLocale: { nome: 'Polizia Locale di Brescia', email: 'polizialocale@comune.brescia.it', tel: '030 2978801' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Lombardia', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            },
+            'Varese': {
+                lat: 45.8206, lon: 8.8251, regione: 'Lombardia',
+                prefettura: { nome: 'Prefettura - UTG di Varese', email: 'protocollo.prefva@pec.interno.it', tel: '0332 801111' },
+                questura: { nome: 'Questura di Varese', email: 'dipps192.00f0@pecps.poliziadistato.it', tel: '0332 801511' },
+                poliziaLocale: { nome: 'Polizia Locale di Varese', email: 'polizialocale@comune.varese.it', tel: '0332 809111' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Malpensa', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            },
+            'Como': {
+                lat: 45.8081, lon: 9.0852, regione: 'Lombardia',
+                prefettura: { nome: 'Prefettura - UTG di Como', email: 'protocollo.prefco@pec.interno.it', tel: '031 3171' },
+                questura: { nome: 'Questura di Como', email: 'dipps124.00f0@pecps.poliziadistato.it', tel: '031 3171' },
+                poliziaLocale: { nome: 'Polizia Locale di Como', email: 'polizialocale@comune.como.it', tel: '031 252700' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Lombardia', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            },
+            'Torino': {
+                lat: 45.0703, lon: 7.6869, regione: 'Piemonte',
+                prefettura: { nome: 'Prefettura - UTG di Torino', email: 'protocollo.prefto@pec.interno.it', tel: '011 55891' },
+                questura: { nome: 'Questura di Torino', email: 'dipps187.00f0@pecps.poliziadistato.it', tel: '011 55881' },
+                poliziaLocale: { nome: 'Polizia Municipale di Torino', email: 'poliziamunicipale@comune.torino.it', tel: '011 0111' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Torino', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            },
+            'Bologna': {
+                lat: 44.4949, lon: 11.3426, regione: 'Emilia-Romagna',
+                prefettura: { nome: 'Prefettura - UTG di Bologna', email: 'protocollo.prefbo@pec.interno.it', tel: '051 6401111' },
+                questura: { nome: 'Questura di Bologna', email: 'dipps114.00f0@pecps.poliziadistato.it', tel: '051 6401111' },
+                poliziaLocale: { nome: 'Polizia Locale di Bologna', email: 'polizialocale@comune.bologna.it', tel: '051 2195555' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Emilia-Romagna', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            },
+            'Roma': {
+                lat: 41.9028, lon: 12.4964, regione: 'Lazio',
+                prefettura: { nome: 'Prefettura - UTG di Roma', email: 'protocollo.prefrm@pec.interno.it', tel: '06 67291' },
+                questura: { nome: 'Questura di Roma', email: 'dipps172.00f0@pecps.poliziadistato.it', tel: '06 46861' },
+                poliziaLocale: { nome: 'Polizia Locale Roma Capitale', email: 'protocollo.polizialocale@pec.comune.roma.it', tel: '06 67691' },
+                enac: { nome: 'ENAC Direzione Aeroportuale Lazio', email: 'protocollo@pec.enac.gov.it', tel: '06 44596373' }
+            }
+        };
+
+        var DB_PISTE_AERO = [
+            { nome: 'Aeroporto di Voghera - Rivanazzano (LILH) / Aero Club', cat: 'Aeroclub / Aviosuperficie', lat: 44.9508, lon: 9.0158, email: 'segreteria@aeroclubvoghera.it', tel: '0383 92202' },
+            { nome: 'Aviosuperficie JFK Dovera (CR)', cat: 'Aviosuperficie', lat: 45.3672, lon: 9.5386, email: 'info@aviosuperficiejfk.it', tel: '02 8286 0021' },
+            { nome: 'Aeroporto di Milano-Bresso (LIMB) / Aero Club Milano', cat: 'Aeroclub / Aeroporto', lat: 45.5403, lon: 9.2028, email: 'info@aeroclubmilano.it', tel: '02 6101625' },
+            { nome: 'Aeroporto di Milano-Linate (LIML) - ENAV/ATS', cat: 'ATS / Aeroporto', lat: 45.4451, lon: 9.2767, email: 'info@enav.it', tel: '02 74851' },
+            { nome: 'Aeroporto di Milano-Malpensa (LIMC) - ENAV/ATS', cat: 'ATS / Aeroporto', lat: 45.6306, lon: 8.7281, email: 'info@enav.it', tel: '02 232323' },
+            { nome: 'Elisuperficie Policlinico San Matteo - Pavia', cat: 'Elisuperficie', lat: 45.1972, lon: 9.1464, email: 'protocollo@pec.smatteo.pv.it', tel: '0382 5011' },
+            { nome: 'Campo Volo / Aviosuperficie Vigevano', cat: 'Aviosuperficie', lat: 45.3012, lon: 8.8541, email: 'info@campovolovigevano.it', tel: '0381 80000' },
+            { nome: 'Aeroporto di Bergamo-Orio al Serio (LIME) - ENAV/ATS', cat: 'ATS / Aeroporto', lat: 45.6739, lon: 9.7042, email: 'info@enav.it', tel: '035 326323' },
+            { nome: 'Aero Club Como (Idroscalo)', cat: 'Aeroclub / Idroscalo', lat: 45.8147, lon: 9.0694, email: 'info@aeroclubcomo.com', tel: '031 574495' },
+            { nome: 'Aeroporto di Cremona-Migliaro (LILR) / Aero Club', cat: 'Aeroclub / Aeroporto', lat: 45.1619, lon: 9.9917, email: 'info@aeroclubcremona.it', tel: '0372 471200' },
+            { nome: 'Aviosuperficie Ponte Galeria (LIAD) - Roma', cat: 'Aviosuperficie', lat: 41.8428, lon: 12.3450, email: 'info@aviosuperficiepontegaleria.it', tel: '335 8455476' }
+        ];
+
+        function distanzaKm(lat1, lon1, lat2, lon2) {
+            var R = 6371;
+            var dLat = (lat2 - lat1) * Math.PI / 180;
+            var dLon = (lon2 - lon1) * Math.PI / 180;
+            var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function trovaProvinciaVicina(lat, lon) {
+            var bestKey = 'Pavia', bestDist = Infinity;
+            var keys = Object.keys(DB_ENTI_PROVINCE);
+            for (var i = 0; i < keys.length; i++) {
+                var p = DB_ENTI_PROVINCE[keys[i]];
+                var d = distanzaKm(lat, lon, p.lat, p.lon);
+                if (d < bestDist) { bestDist = d; bestKey = keys[i]; }
+            }
+            return { key: bestKey, dist: bestDist, data: DB_ENTI_PROVINCE[bestKey] };
+        }
+
+        function rilevaEntiDaCoordinate() {
+            var lat = parseFloat(document.getElementById('m_lat').value) || 45.1847;
+            var lon = parseFloat(document.getElementById('m_lon').value) || 9.1582;
+            var statusEl = document.getElementById('geo-status');
+            if (statusEl) statusEl.textContent = 'Rilevamento area e enti competenti per ' + lat.toFixed(4) + ', ' + lon.toFixed(4) + '...';
+
+            var fallback = trovaProvinciaVicina(lat, lon);
+            var url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon);
+
+            fetch(url, { headers: { 'Accept-Language': 'it' } })
+                .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                .then(function (json) {
+                    var addr = (json && json.address) ? json.address : {};
+                    var comune = addr.city || addr.town || addr.village || addr.municipality || fallback.key;
+                    var provRaw = (addr.county || addr.province || fallback.key).replace(/^Provincia di\s+/i, '').trim();
+                    var reg = addr.state || fallback.data.regione;
+                    var matchedKey = DB_ENTI_PROVINCE[provRaw] ? provRaw : fallback.key;
+                    geoInfo = { comune: comune, provincia: matchedKey, regione: reg, fonte: 'Nominatim OSM' };
+                    costruisciListaEnti(lat, lon, matchedKey, comune);
+                })
+                .catch(function () {
+                    geoInfo = { comune: fallback.key, provincia: fallback.key, regione: fallback.data.regione, fonte: 'Fallback offline (' + fallback.dist.toFixed(1) + ' km)' };
+                    costruisciListaEnti(lat, lon, fallback.key, fallback.key);
+                });
+        }
+
+        function costruisciListaEnti(lat, lon, provKey, comune) {
+            var pData = DB_ENTI_PROVINCE[provKey] || DB_ENTI_PROVINCE['Pavia'];
+            var nuovaLista = [
+                { attivo: true, cat: 'Prefettura', nome: pData.prefettura.nome, dist: distanzaKm(lat, lon, pData.lat, pData.lon).toFixed(1) + ' km', email: pData.prefettura.email, tel: pData.prefettura.tel },
+                { attivo: true, cat: 'Pubblica Sicurezza', nome: pData.questura.nome, dist: distanzaKm(lat, lon, pData.lat, pData.lon).toFixed(1) + ' km', email: pData.questura.email, tel: pData.questura.tel },
+                { attivo: true, cat: 'Polizia Locale', nome: (comune && comune !== provKey) ? ('Polizia Locale di ' + comune) : pData.poliziaLocale.nome, dist: '< 5 km', email: pData.poliziaLocale.email, tel: pData.poliziaLocale.tel },
+                { attivo: true, cat: 'ENAC', nome: pData.enac.nome, dist: 'Competente', email: pData.enac.email, tel: pData.enac.tel },
+                { attivo: true, cat: 'ENAV / ATS Naz.', nome: 'ENAV S.p.A. (Autorità ATS Nazionale)', dist: 'Nazionale', email: 'info@enav.it', tel: '06 81661' },
+                { attivo: true, cat: 'ANSV', nome: 'ANSV (Agenzia Nazionale Sicurezza Volo)', dist: 'Nazionale', email: 'safety.info@ansv.it', tel: '06 82078207 (H24)' }
+            ];
+
+            // Aggiungi piste di volo, aeroclub, aviosuperfici ed elisuperfici più vicine (raggio 45 km, max 5 risultati)
+            var vicine = DB_PISTE_AERO.map(function (a) {
+                return { a: a, d: distanzaKm(lat, lon, a.lat, a.lon) };
+            }).sort(function (x, y) { return x.d - y.d; });
+
+            var countAggiunte = 0;
+            for (var i = 0; i < vicine.length; i++) {
+                if (vicine[i].d <= 45 || countAggiunte < 2) {
+                    nuovaLista.push({
+                        attivo: vicine[i].d <= 25,
+                        cat: vicine[i].a.cat,
+                        nome: vicine[i].a.nome,
+                        dist: vicine[i].d.toFixed(1) + ' km',
+                        email: vicine[i].a.email,
+                        tel: vicine[i].a.tel
+                    });
+                    countAggiunte++;
+                    if (countAggiunte >= 5) break;
+                }
+            }
+
+            entiRilevati = nuovaLista;
+            var statusEl = document.getElementById('geo-status');
+            if (statusEl) {
+                statusEl.textContent = 'Area rilevata: ' + geoInfo.comune + ' (' + geoInfo.provincia + ', ' + geoInfo.regione + ') — Fonte: ' + geoInfo.fonte + '.';
+            }
+            renderEntiTable();
+            sincronizzaEntiConERP(true);
+            salvaBozzaCorrente();
+            mostraToast('Enti rilevati per ' + geoInfo.comune + ' (' + entiRilevati.length + ' enti).');
+        }
+
+        function renderEntiTable() {
+            var tbody = document.getElementById('enti-tbody');
+            if (!tbody) return;
+            if (!entiRilevati || entiRilevati.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#64748b;font-style:italic;padding:14px;">Premi "Rileva Enti da Coordinate" oppure clicca un punto sulla mappa.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = entiRilevati.map(function (e, i) {
+                return '<tr>' +
+                    '<td style="text-align:center;"><input type="checkbox" ' + (e.attivo ? 'checked' : '') + ' onchange="aggEnte(' + i + ',\'attivo\',this.checked)"></td>' +
+                    '<td><input type="text" value="' + esc(e.cat) + '" oninput="aggEnte(' + i + ',\'cat\',this.value)"></td>' +
+                    '<td><input type="text" value="' + esc(e.nome) + '" oninput="aggEnte(' + i + ',\'nome\',this.value)"></td>' +
+                    '<td style="font-family:monospace;font-size:0.78rem;white-space:nowrap;">' + esc(e.dist) + '</td>' +
+                    '<td><input type="text" value="' + esc(e.email) + '" oninput="aggEnte(' + i + ',\'email\',this.value)"></td>' +
+                    '<td><input type="text" value="' + esc(e.tel) + '" oninput="aggEnte(' + i + ',\'tel\',this.value)"></td>' +
+                    '<td style="text-align:center;"><button type="button" class="btn btn-danger btn-sm" style="padding:4px 8px;min-height:28px;" onclick="rimuoviEnte(' + i + ')">&times;</button></td>' +
+                '</tr>';
+            }).join('');
+        }
+
+        function aggEnte(idx, key, val) {
+            if (!entiRilevati[idx]) return;
+            entiRilevati[idx][key] = val;
+            salvaBozzaCorrente();
+        }
+
+        function rimuoviEnte(idx) {
+            entiRilevati.splice(idx, 1);
+            renderEntiTable();
+            salvaBozzaCorrente();
+        }
+
+        function aggiungiEnteManuale() {
+            entiRilevati.push({ attivo: true, cat: 'Ente Locale', nome: '', dist: 'Manuale', email: '', tel: '' });
+            renderEntiTable();
+            salvaBozzaCorrente();
+        }
+
+        function sincronizzaEntiConERP(silent) {
+            var attivi = entiRilevati.filter(function (e) { return e.attivo; });
+            if (attivi.length === 0) return;
+
+            var avioList = [], plList = [], atsLocList = [], emailList = [];
+            for (var i = 0; i < attivi.length; i++) {
+                var e = attivi[i];
+                if (e.email && e.email.indexOf('@') > 0 && emailList.indexOf(e.email) < 0) emailList.push(e.email);
+                var c = (e.cat || '').toLowerCase();
+                if (c.indexOf('aeroclub') >= 0 || c.indexOf('avio') >= 0 || c.indexOf('eli') >= 0) {
+                    avioList.push(e.nome + (e.tel ? ' (' + e.tel + ')' : ''));
+                } else if (c.indexOf('polizia locale') >= 0) {
+                    plList.push(e.nome + (e.tel ? ' - ' + e.tel : ''));
+                } else if (c.indexOf('ats / aeroporto') >= 0) {
+                    atsLocList.push(e.nome + (e.tel ? ' - ' + e.tel : ''));
+                }
+            }
+
+            if (plList.length) document.getElementById('erp_t2_pl').value = plList.join(' | ');
+            if (avioList.length) document.getElementById('erp_t2_avio').value = avioList.join(' | ');
+            if (atsLocList.length) document.getElementById('erp_t2_ats_loc').value = atsLocList.join(' | ');
+            if (emailList.length && !document.getElementById('req_email').value) {
+                document.getElementById('req_email').value = emailList.join(', ');
+            }
+            salvaBozzaCorrente();
+            if (!silent) mostraToast('Sincronizzati ' + attivi.length + ' enti con ERP (Tab. 2) ed Email!');
+        }
+
+        function esc(s) {
+            return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function getVal(id) {
+            var el = document.getElementById(id);
+            return (el && el.value && el.value.trim()) ? el.value.trim() : 'N/D';
+        }
+
+        function generaProssimoCodice() {
+            var year = new Date().getFullYear();
+            var num = parseInt(localStorage.getItem(COUNTER_KEY) || '0', 10) + 1;
+            localStorage.setItem(COUNTER_KEY, String(num));
+            var padded = String(num);
+            while (padded.length < 3) padded = '0' + padded;
+            return 'REQ-' + year + '-' + padded;
+        }
+
+        function aggiornaBadgeCodice() {
+            var c = document.getElementById('req_codice').value || 'REQ-2026-001';
+            var h = document.getElementById('header-code');
+            if (h) h.textContent = c;
+        }
+
+        function getArchive() {
+            try { return JSON.parse(localStorage.getItem(ARCHIVE_KEY) || '[]'); } catch (e) { return []; }
+        }
+
+        function setArchive(list) {
+            try { localStorage.setItem(ARCHIVE_KEY, JSON.stringify(list)); } catch (e) {}
+        }
+
+        function collectCurrentState() {
+            var fields = {};
+            var els = document.querySelectorAll('[data-save]');
+            for (var i = 0; i < els.length; i++) {
+                fields[els[i].id] = (els[i].type === 'checkbox') ? els[i].checked : els[i].value;
+            }
+            return {
+                codice: document.getElementById('req_codice').value,
+                titolo: document.getElementById('req_titolo').value,
+                ente: document.getElementById('req_ente').value,
+                data: document.getElementById('req_data').value,
+                fields: fields,
+                team: teamMembers,
+                erpFirme: erpFirme,
+                waypoints: waypoints,
+                entiRilevati: entiRilevati,
+                geoInfo: geoInfo
+            };
+        }
+
+        function applyState(state) {
+            if (!state) return;
+            if (state.fields) {
+                var keys = Object.keys(state.fields);
+                for (var i = 0; i < keys.length; i++) {
+                    var el = document.getElementById(keys[i]);
+                    if (!el) continue;
+                    if (el.type === 'checkbox') el.checked = !!state.fields[keys[i]];
+                    else el.value = state.fields[keys[i]];
+                }
+            }
+            teamMembers = Array.isArray(state.team) ? state.team : [];
+            erpFirme = Array.isArray(state.erpFirme) ? state.erpFirme : [];
+            waypoints = Array.isArray(state.waypoints) ? state.waypoints : [];
+            entiRilevati = Array.isArray(state.entiRilevati) ? state.entiRilevati : [];
+            if (state.geoInfo) geoInfo = state.geoInfo;
+            aggiornaBadgeCodice();
+            gestisciAltroDrone();
+            renderTeam();
+            renderErpFirme();
+            renderEntiTable();
+            aggiornaGraficaMappa();
+        }
+
+        function salvaBozzaCorrente() {
+            try {
+                localStorage.setItem(DRAFT_KEY, JSON.stringify(collectCurrentState()));
+                var pill = document.getElementById('save-pill');
+                if (pill) pill.textContent = '✓ Salvato';
+            } catch (e) {}
+        }
+
+        function salvaInArchivio() {
+            var st = collectCurrentState();
+            if (!st.codice) {
+                st.codice = generaProssimoCodice();
+                document.getElementById('req_codice').value = st.codice;
+                aggiornaBadgeCodice();
+            }
+            var list = getArchive();
+            var idx = -1;
+            for (var i = 0; i < list.length; i++) {
+                if (list[i].codice === st.codice) { idx = i; break; }
+            }
+            if (idx >= 0) list[idx] = st;
+            else list.unshift(st);
+            setArchive(list);
+            salvaBozzaCorrente();
+            renderArchivioSelect();
+            mostraToast('Pratica ' + st.codice + ' salvata in archivio!');
+        }
+
+        function renderArchivioSelect() {
+            var sel = document.getElementById('archivio_select');
+            if (!sel) return;
+            var q = (document.getElementById('archivio_search').value || '').toLowerCase().trim();
+            var list = getArchive();
+            var filtered = list.filter(function (item) {
+                var txt = (item.codice + ' ' + item.ente + ' ' + item.titolo).toLowerCase();
+                return !q || txt.indexOf(q) >= 0;
+            });
+            if (filtered.length === 0) {
+                sel.innerHTML = '<option value="">-- Nessuna pratica trovata --</option>';
+                return;
+            }
+            sel.innerHTML = filtered.map(function (item) {
+                var label = item.codice + ' | ' + (item.ente || 'Ente N/D') + ' - ' + (item.titolo || 'Senza titolo');
+                return '<option value="' + esc(item.codice) + '">' + esc(label) + '</option>';
+            }).join('');
+        }
+
+        function caricaPratica() {
+            var code = document.getElementById('archivio_select').value;
+            if (!code) { mostraToast('Seleziona una pratica dall\'archivio.'); return; }
+            var list = getArchive();
+            for (var i = 0; i < list.length; i++) {
+                if (list[i].codice === code) {
+                    applyState(list[i]);
+                    salvaBozzaCorrente();
+                    mostraToast('Caricata pratica ' + code);
+                    return;
+                }
+            }
+        }
+
+        function duplicaPerNuovoTeam() {
+            var code = document.getElementById('archivio_select').value;
+            var list = getArchive();
+            var base = null;
+            if (code) {
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i].codice === code) { base = JSON.parse(JSON.stringify(list[i])); break; }
+                }
+            } else {
+                base = collectCurrentState();
+            }
+            if (!base) return;
+            var newCode = generaProssimoCodice();
+            base.codice = newCode;
+            base.fields.req_codice = newCode;
+            // Azzera solo Team e Pilota per nuova assegnazione
+            base.fields.p_nome = '';
+            base.fields.p_attestato = '';
+            base.fields.p_scad = '';
+            base.fields.p_contatti = '';
+            base.team = [];
+            applyState(base);
+            salvaBozzaCorrente();
+            mostraToast('Duplicata come ' + newCode + '. Aggiorna Team & Pilota.');
+            vaiA(6);
+        }
+
+        function nuovaPratica() {
+            var els = document.querySelectorAll('[data-save]');
+            for (var i = 0; i < els.length; i++) {
+                if (els[i].type === 'checkbox') els[i].checked = false;
+                else if (els[i].id.indexOf('erp_t2_') === 0) continue; // mantieni numeri emergenza base
+                else els[i].value = '';
+            }
+            document.getElementById('req_codice').value = generaProssimoCodice();
+            document.getElementById('m_lat').value = '45.1847';
+            document.getElementById('m_lon').value = '9.1582';
+            document.getElementById('m_quota').value = '45';
+            document.getElementById('m_buffer').value = '45';
+            document.getElementById('m_raggio').value = '100';
+            teamMembers = [];
+            erpFirme = [];
+            waypoints = [];
+            aggiornaBadgeCodice();
+            renderTeam();
+            renderErpFirme();
+            aggiornaGraficaMappa();
+            salvaBozzaCorrente();
+            mostraToast('Nuova pratica creata: ' + document.getElementById('req_codice').value);
+        }
+
+        /* ---- Drone ---- */
+        function gestisciAltroDrone() {
+            var sel = document.getElementById('d_modello');
+            var box = document.getElementById('box-drone-altro');
+            if (sel && box) box.style.display = (sel.value === 'Personalizzato') ? 'flex' : 'none';
+        }
+
+        function getNomeDrone() {
+            var sel = document.getElementById('d_modello');
+            if (!sel) return 'N/D';
+            return sel.value === 'Personalizzato' ? getVal('d_altro') : sel.value;
+        }
+
+        function getAttrezzatureSelezionate() {
+            var items = [
+                ['eq_radio', 'Radio VHF/PMR'], ['eq_monitor', 'Monitor HDMI/GCS'],
+                ['eq_coni', 'Coni e nastro delimitazione'], ['eq_estintore', 'Estintore'],
+                ['eq_kit', 'Kit Primo Soccorso'], ['eq_power', 'Power Station'],
+                ['eq_anemometro', 'Anemometro'], ['eq_cartelli', 'Cartellonistica'],
+                ['eq_giubbotti', 'Giubbotti alta visibilità']
+            ];
+            var out = [];
+            for (var i = 0; i < items.length; i++) {
+                var el = document.getElementById(items[i][0]);
+                if (el && el.checked) out.push(items[i][1]);
+            }
+            return out;
+        }
+
+        /* ---- Team Dinamico ---- */
+        function aggiungiMembro() {
+            teamMembers.push({ ruolo: 'Osservatore (VO)', nome: '', contatti: '' });
+            salvaBozzaCorrente();
+            renderTeam();
+        }
+        function rimuoviMembro(i) {
+            teamMembers.splice(i, 1);
+            salvaBozzaCorrente();
+            renderTeam();
+        }
+        function aggMembro(i, k, v) {
+            teamMembers[i][k] = v;
+            salvaBozzaCorrente();
+        }
+        function renderTeam() {
+            var c = document.getElementById('team-container');
+            if (!c) return;
+            if (teamMembers.length === 0) {
+                c.innerHTML = '<p style="font-size:0.86rem;color:#64748b;font-style:italic;">Nessun membro aggiunto.</p>';
+                return;
+            }
+            c.innerHTML = teamMembers.map(function (m, i) {
+                return '<div class="member-row">' +
+                    '<div class="field"><label>Ruolo</label><select onchange="aggMembro(' + i + ',\'ruolo\',this.value)">' +
+                    '<option value="Osservatore (VO)"' + (m.ruolo === 'Osservatore (VO)' ? ' selected' : '') + '>Osservatore (VO)</option>' +
+                    '<option value="Coordinatore"' + (m.ruolo === 'Coordinatore' ? ' selected' : '') + '>Coordinatore</option>' +
+                    '<option value="Sicurezza a Terra"' + (m.ruolo === 'Sicurezza a Terra' ? ' selected' : '') + '>Sicurezza a Terra</option>' +
+                    '</select></div>' +
+                    '<div class="field"><label>Nome e Cognome</label><input type="text" value="' + esc(m.nome) + '" oninput="aggMembro(' + i + ',\'nome\',this.value)"></div>' +
+                    '<div class="field"><label>Tel / Radio</label><input type="text" value="' + esc(m.contatti) + '" oninput="aggMembro(' + i + ',\'contatti\',this.value)"></div>' +
+                    '<button type="button" class="btn btn-danger btn-sm" onclick="rimuoviMembro(' + i + ')">Rimuovi</button></div>';
+            }).join('');
+        }
+
+        /* ---- Tabella 9 ERP Firme ---- */
+        function aggiungiFirmaERP() {
+            erpFirme.push({ membro: '', ruolo: 'UAS PILOT', firma: '' });
+            salvaBozzaCorrente();
+            renderErpFirme();
+        }
+        function rimuoviFirmaERP(i) {
+            erpFirme.splice(i, 1);
+            salvaBozzaCorrente();
+            renderErpFirme();
+        }
+        function aggFirmaERP(i, k, v) {
+            erpFirme[i][k] = v;
+            salvaBozzaCorrente();
+        }
+        function renderErpFirme() {
+            var c = document.getElementById('erp-firme-container');
+            if (!c) return;
+            if (erpFirme.length === 0) {
+                c.innerHTML = '<p style="font-size:0.84rem;color:#64748b;font-style:italic;">Nessuna riga inserita. Clicca "+ Aggiungi Riga".</p>';
+                return;
+            }
+            c.innerHTML = erpFirme.map(function (r, i) {
+                return '<div class="member-row">' +
+                    '<div class="field"><label>Membro</label><input type="text" value="' + esc(r.membro) + '" oninput="aggFirmaERP(' + i + ',\'membro\',this.value)"></div>' +
+                    '<div class="field"><label>Ruolo</label><input type="text" value="' + esc(r.ruolo) + '" oninput="aggFirmaERP(' + i + ',\'ruolo\',this.value)"></div>' +
+                    '<div class="field"><label>Firma / Data</label><input type="text" value="' + esc(r.firma) + '" oninput="aggFirmaERP(' + i + ',\'firma\',this.value)" placeholder="Firma o data presa visione"></div>' +
+                    '<button type="button" class="btn btn-danger btn-sm" onclick="rimuoviFirmaERP(' + i + ')">Rimuovi</button></div>';
+            }).join('');
+        }
+
+        /* ---- Mappa Leaflet ---- */
+        function impostaModoMappa(mode) {
+            mapMode = mode;
+            document.getElementById('mode-takeoff').className = (mode === 'takeoff') ? 'btn btn-success btn-sm' : 'btn btn-secondary btn-sm';
+            document.getElementById('mode-wp').className = (mode === 'wp') ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+        }
+
+        function initMappaLazy() {
+            if (typeof L !== 'undefined') { avviaMappa(); return; }
+            if (leafletLoading) return;
+            leafletLoading = true;
+            var sc = document.createElement('script');
+            sc.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+            sc.onload = function () { leafletLoading = false; try { avviaMappa(); } catch (e) {} };
+            sc.onerror = function () { leafletLoading = false; };
+            document.head.appendChild(sc);
+        }
+
+        function avviaMappa() {
+            try {
+                var lat = parseFloat(document.getElementById('m_lat').value) || 45.1847;
+                var lon = parseFloat(document.getElementById('m_lon').value) || 9.1582;
+                if (!mapObj) {
+                    document.getElementById('map-box').innerHTML = '';
+                    mapObj = L.map('map-box').setView([lat, lon], 14);
+                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OSM' }).addTo(mapObj);
+                    mapObj.on('click', function (ev) {
+                        if (mapMode === 'takeoff') {
+                            document.getElementById('m_lat').value = ev.latlng.lat.toFixed(6);
+                            document.getElementById('m_lon').value = ev.latlng.lng.toFixed(6);
+                            rilevaEntiDaCoordinate();
+                        } else {
+                            waypoints.push({ lat: ev.latlng.lat, lon: ev.latlng.lng });
+                        }
+                        salvaBozzaCorrente();
+                        aggiornaGraficaMappa();
+                    });
+                }
+                setTimeout(function () { if (mapObj) mapObj.invalidateSize(); }, 150);
+                aggiornaGraficaMappa();
+            } catch (e) {}
+        }
+
+        function aggiornaGraficaMappa() {
+            var s = document.getElementById('wp-summary');
+            if (s) s.textContent = 'Waypoint inseriti: ' + waypoints.length;
+            try {
+                if (!mapObj || typeof L === 'undefined') return;
+                var lat = parseFloat(document.getElementById('m_lat').value) || 45.1847;
+                var lon = parseFloat(document.getElementById('m_lon').value) || 9.1582;
+                var rad = parseFloat(document.getElementById('m_raggio').value) || 100;
+                if (takeoffMarker) mapObj.removeLayer(takeoffMarker);
+                if (areaCircle) mapObj.removeLayer(areaCircle);
+                if (wpPolyline) mapObj.removeLayer(wpPolyline);
+                for (var i = 0; i < wpMarkers.length; i++) mapObj.removeLayer(wpMarkers[i]);
+                wpMarkers = [];
+                takeoffMarker = L.marker([lat, lon]).addTo(mapObj).bindPopup('Punto Decollo');
+                areaCircle = L.circle([lat, lon], { radius: rad, color: '#dc2626', fillOpacity: 0.12 }).addTo(mapObj);
+                if (waypoints.length > 0) {
+                    var pts = waypoints.map(function (p) { return [p.lat, p.lon]; });
+                    wpMarkers = pts.map(function (pt, idx) {
+                        return L.circleMarker(pt, { radius: 6, color: '#0284c7' }).addTo(mapObj).bindPopup('WP ' + (idx + 1));
+                    });
+                    if (pts.length >= 2) wpPolyline = L.polyline(pts, { color: '#0284c7', weight: 3 }).addTo(mapObj);
+                }
+            } catch (e) {}
+        }
+
+        function centraSuPavia() {
+            document.getElementById('m_lat').value = '45.1847';
+            document.getElementById('m_lon').value = '9.1582';
+            if (mapObj) mapObj.setView([45.1847, 9.1582], 14);
+            aggiornaGraficaMappa();
+        }
+        function pulisciWaypoint() { waypoints = []; salvaBozzaCorrente(); aggiornaGraficaMappa(); }
+
+        /* ---- Riepilogo PDF & Email ---- */
+        function aggiornaRiepilogo() {
+            var box = document.getElementById('dossier-preview');
+            if (!box) return;
+            var eq = getAttrezzatureSelezionate();
+            var teamHtml = teamMembers.length
+                ? teamMembers.map(function (m) { return '<p><strong>' + esc(m.ruolo) + ':</strong> ' + esc(m.nome) + ' (' + esc(m.contatti) + ')</p>'; }).join('')
+                : '<p>Nessun membro aggiuntivo.</p>';
+
+                '<div class="dossier-sec"><h3>4. Mappa, Coordinate &amp; Enti Coinvolti</h3><div class="dossier-grid">' +
+                    '<p><strong>Decollo:</strong> ' + esc(getVal('m_lat')) + ', ' + esc(getVal('m_lon')) + '</p><p><strong>Quota AGL:</strong> ' + esc(getVal('m_quota')) + ' m</p>' +
+                    '<p><strong>Buffer:</strong> ' + esc(getVal('m_buffer')) + ' m | <strong>Raggio:</strong> ' + esc(getVal('m_raggio')) + ' m</p><p><strong>Ostacoli:</strong> ' + esc(getVal('m_ostacoli')) + '</p>' +
+                '</div>' +
+                (entiRilevati.filter(function (e) { return e.attivo; }).length > 0
+                    ? '<table class="dossier-table" style="margin-top:8px;"><thead><tr><th>Categoria</th><th>Ente</th><th>Dist.</th><th>Email / PEC</th><th>Telefono</th></tr></thead><tbody>' +
+                      entiRilevati.filter(function (e) { return e.attivo; }).map(function (e) {
+                          return '<tr><td>' + esc(e.cat) + '</td><td>' + esc(e.nome) + '</td><td>' + esc(e.dist) + '</td><td>' + esc(e.email) + '</td><td>' + esc(e.tel) + '</td></tr>';
+                      }).join('') + '</tbody></table>'
+                    : '') +
+                '</div>' +
+
+                '<div class="dossier-sec"><h3>1. Dati Richiesta &amp; Ente</h3><div class="dossier-grid">' +
+                    '<p><strong>Ente/Privato:</strong> ' + esc(getVal('req_ente')) + '</p><p><strong>Referente:</strong> ' + esc(getVal('req_referente')) + '</p>' +
+                    '<p><strong>Email:</strong> ' + esc(getVal('req_email')) + '</p><p><strong>Telefono:</strong> ' + esc(getVal('req_tel')) + '</p>' +
+                    '<p class="span-full"><strong>Zona Rossa / D-Flight:</strong> ' + esc(getVal('req_zona')) + '</p>' +
+                '</div></div>' +
+
+                '<div class="dossier-sec"><h3>2. ConOps &amp; CGA (DT Academy Fltops_DO002r01)</h3><div class="dossier-grid">' +
+                    '<p class="span-full"><strong>Scenario:</strong> ' + esc(getVal('co_scenario')) + '</p>' +
+                    '<p class="span-full"><strong>1) ConOps (Parametri/Target/UAS):</strong> ' + esc(getVal('co_parametri')) + '</p>' +
+                    '<p class="span-full"><strong>2) CGA Restrizioni/Permessi:</strong> ' + esc(getVal('co_restrizioni')) + '</p>' +
+                    '<p class="span-full"><strong>KML Missione:</strong> ' + esc(getVal('co_kml')) + '</p>' +
+                    '<p><strong>Ruoli/Nominativi:</strong> ' + esc(getVal('co_ruoli')) + '</p><p><strong>Comunicazioni/Fraseologia:</strong> ' + esc(getVal('co_comunicazioni')) + '</p>' +
+                    '<p class="span-full"><strong>Operazioni:</strong> Normali: ' + esc(getVal('co_normali')) + ' | Contingency: ' + esc(getVal('co_contingency')) + ' | Emergenza: ' + esc(getVal('co_emergenza')) + '</p>' +
+                '</div></div>' +
+
+                '<div class="dossier-sec page-break"><h3>3. ERP - Contatti Emergenza (Tabelle 1 &amp; 2)</h3>' +
+                    '<table class="dossier-table"><thead><tr><th>Ruolo Interno</th><th>Nome</th><th>Tel Emergenza</th><th>Email</th></tr></thead><tbody>' +
+                    '<tr><td>Mission Manager</td><td>' + esc(getVal('erp_t1_mm_nome')) + '</td><td>' + esc(getVal('erp_t1_mm_tel')) + '</td><td>' + esc(getVal('erp_t1_mm_mail')) + '</td></tr>' +
+                    '<tr><td>ERM / Operations Mgr</td><td>' + esc(getVal('erp_t1_erm_nome')) + '</td><td>' + esc(getVal('erp_t1_erm_tel')) + '</td><td>' + esc(getVal('erp_t1_erm_mail')) + '</td></tr>' +
+                    '<tr><td>Safety &amp; Security Mgr</td><td>' + esc(getVal('erp_t1_ssm_nome')) + '</td><td>' + esc(getVal('erp_t1_ssm_tel')) + '</td><td>' + esc(getVal('erp_t1_ssm_mail')) + '</td></tr>' +
+                    '<tr><td>Responsabile Tecnico</td><td>' + esc(getVal('erp_t1_rt_nome')) + '</td><td>' + esc(getVal('erp_t1_rt_tel')) + '</td><td>' + esc(getVal('erp_t1_rt_mail')) + '</td></tr>' +
+                    '<tr><td>PIC</td><td>' + esc(getVal('erp_t1_pic_nome')) + '</td><td>' + esc(getVal('erp_t1_pic_tel')) + '</td><td>' + esc(getVal('erp_t1_pic_mail')) + '</td></tr>' +
+                    '<tr><td>Assistente/Osservatore</td><td>' + esc(getVal('erp_t1_vo_nome')) + '</td><td>' + esc(getVal('erp_t1_vo_tel')) + '</td><td>' + esc(getVal('erp_t1_vo_mail')) + '</td></tr>' +
+                    '</tbody></table>' +
+                    '<div class="dossier-grid" style="margin-top:8px;">' +
+                    '<p><strong>112 (Med/VVF/Pol):</strong> ' + esc(getVal('erp_t2_med')) + '</p><p><strong>ENAV:</strong> ' + esc(getVal('erp_t2_ats_naz')) + '</p>' +
+                    '<p><strong>ANSV:</strong> ' + esc(getVal('erp_t2_ansv')) + '</p><p><strong>ENAC:</strong> ' + esc(getVal('erp_t2_enac')) + '</p>' +
+                    '<p><strong>ATS Locale:</strong> ' + esc(getVal('erp_t2_ats_loc')) + '</p><p><strong>Avio/Elisuperfici:</strong> ' + esc(getVal('erp_t2_avio')) + '</p>' +
+                    '<p><strong>Polizia Locale:</strong> ' + esc(getVal('erp_t2_pl')) + '</p><p><strong>Carabinieri:</strong> ' + esc(getVal('erp_t2_cc')) + '</p>' +
+                    '</div><h3 style="margin-top:12px;">Tabella 9 - Dichiarazione di conoscenza</h3>' + firmeHtml +
+                '</div>' +
+
+                '<div class="dossier-sec"><h3>4. Mappa &amp; Coordinate</h3><div class="dossier-grid">' +
+                    '<p><strong>Decollo:</strong> ' + esc(getVal('m_lat')) + ', ' + esc(getVal('m_lon')) + '</p><p><strong>Quota AGL:</strong> ' + esc(getVal('m_quota')) + ' m</p>' +
+                    '<p><strong>Buffer:</strong> ' + esc(getVal('m_buffer')) + ' m | <strong>Raggio:</strong> ' + esc(getVal('m_raggio')) + ' m</p><p><strong>Ostacoli:</strong> ' + esc(getVal('m_ostacoli')) + '</p>' +
+                '</div></div>' +
+
+                '<div class="dossier-sec"><h3>5. Drone &amp; Attrezzature di Terra</h3><div class="dossier-grid">' +
+                    '<p><strong>Drone:</strong> ' + esc(getNomeDrone()) + ' (' + esc(getVal('d_classe')) + ')</p><p><strong>S/N:</strong> ' + esc(getVal('d_sn')) + ' | MTOM: ' + esc(getVal('d_mtom')) + '</p>' +
+                    '<p><strong>Payload:</strong> ' + esc(getVal('d_payload')) + '</p><p><strong>Sicurezze:</strong> ' + esc(getVal('d_sicurezza')) + '</p>' +
+                    '<p class="span-full"><strong>Attrezzature di Terra:</strong> ' + (eq.length ? esc(eq.join(', ')) : 'Nessuna') + '</p>' +
+                '</div></div>' +
+
+                '<div class="dossier-sec" style="border-bottom:none;"><h3>6. Team &amp; Sicurezza</h3><div class="dossier-grid">' +
+                    '<p><strong>PIC:</strong> ' + esc(getVal('p_nome')) + ' | Attestato: ' + esc(getVal('p_attestato')) + '</p>' +
+                    '<p><strong>Scadenza:</strong> ' + esc(getVal('p_scad')) + ' | Contatti: ' + esc(getVal('p_contatti')) + '</p>' +
+                    '<div class="span-full">' + teamHtml + '</div>' +
+                '</div></div>' +
+
+                '<div class="signatures"><div class="sig-line">Firma Pilota in Comando (PIC)</div><div class="sig-line">Firma Operations / ERM Manager</div></div>';
+        }
+
+        function inviaEmailEnte() {
+            var emails = [];
+            var manualDest = (document.getElementById('req_email').value || '').trim();
+            if (manualDest) emails.push(manualDest);
+            var attivi = entiRilevati.filter(function (e) { return e.attivo; });
+            for (var i = 0; i < attivi.length; i++) {
+                if (attivi[i].email && attivi[i].email.indexOf('@') > 0 && emails.indexOf(attivi[i].email) < 0) {
+                    emails.push(attivi[i].email);
+                }
+            }
+            var dest = emails.join(',');
+            var entiTxt = attivi.length
+                ? '\n- Enti coinvolti rilevati: ' + attivi.map(function (e) { return e.nome + ' (' + e.dist + ')'; }).join('; ')
+                : '';
+            var subject = encodeURIComponent('[' + getVal('req_codice') + '] Richiesta/Notifica Volo UAS - ' + getVal('req_titolo'));
+            var body = encodeURIComponent(
+                'Spett.le ' + getVal('req_ente') + ' / Enti competenti,\n\n' +
+                'si trasmette il riepilogo operativo per la missione ' + getVal('req_codice') + ' (allegare il file PDF del Dossier completo):\n\n' +
+                '- Oggetto: ' + getVal('req_titolo') + '\n' +
+                '- Data/Ora: ' + getVal('req_data') + ' | ' + getVal('req_ora') + '\n' +
+                '- Zona: ' + getVal('req_zona') + '\n' +
+                '- Scenario ConOps: ' + getVal('co_scenario') + '\n' +
+                '- Coordinate Decollo: ' + getVal('m_lat') + ', ' + getVal('m_lon') + ' (Quota ' + getVal('m_quota') + 'm AGL)\n' +
+                '- Drone: ' + getNomeDrone() + ' (S/N: ' + getVal('d_sn') + ')\n' +
+                '- Pilota PIC: ' + getVal('p_nome') + ' (' + getVal('p_attestato') + ' - ' + getVal('p_contatti') + ')' +
+                entiTxt + '\n\n' +
+                'Cordiali saluti.'
+            );
+            window.location.href = 'mailto:' + dest + '?subject=' + subject + '&body=' + body;
+            mostraToast('Apertura client email con ' + emails.length + ' destinatari...');
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            try {
+                var raw = localStorage.getItem(DRAFT_KEY);
+                if (raw) {
+                    applyState(JSON.parse(raw));
+                } else {
+                    document.getElementById('req_codice').value = generaProssimoCodice();
+                    aggiornaBadgeCodice();
+                }
+            } catch (e) {
+                document.getElementById('req_codice').value = 'REQ-2026-001';
+            }
+
+            renderArchivioSelect();
+            renderTeam();
+            renderErpFirme();
+            renderEntiTable();
+            aggiornaRiepilogo();
+
+            var latInput = document.getElementById('m_lat');
+            var lonInput = document.getElementById('m_lon');
+            if (latInput) latInput.addEventListener('change', rilevaEntiDaCoordinate);
+            if (lonInput) lonInput.addEventListener('change', rilevaEntiDaCoordinate);
+
+            var els = document.querySelectorAll('[data-save]');
+            for (var i = 0; i < els.length; i++) {
+                els[i].addEventListener('input', salvaBozzaCorrente);
+                els[i].addEventListener('change', salvaBozzaCorrente);
+            }
+        });
+    </script>
+</body>
+</html>
+```
