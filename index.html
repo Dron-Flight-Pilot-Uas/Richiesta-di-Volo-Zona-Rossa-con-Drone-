@@ -1,0 +1,1495 @@
+```html
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UAS Flight Ops Manager - Zona Rossa &amp; ConOps</title>
+
+    <!-- NAVIGAZIONE BLINDATA: definita PRIMA di qualsiasi libreria esterna -->
+    <script>
+        function vaiA(n) {
+            for (var i = 1; i <= 6; i++) {
+                var panel = document.getElementById('tab-' + i);
+                var btn = document.getElementById('nav-btn-' + i);
+                if (panel) {
+                    panel.style.display = (i === n) ? 'block' : 'none';
+                }
+                if (btn) {
+                    if (i === n) {
+                        btn.classList.add('active');
+                    } else {
+                        btn.classList.remove('active');
+                    }
+                }
+            }
+            window.scrollTo(0, 0);
+
+            // Salvataggio silenzioso al cambio scheda
+            try {
+                if (typeof salvaStato === 'function') salvaStato();
+            } catch (e) {}
+
+            // Inizializzazione lazy della mappa SOLO quando si apre la scheda 3
+            if (n === 3) {
+                try {
+                    if (typeof initMappaLazy === 'function') initMappaLazy();
+                } catch (e) {}
+            }
+
+            // Generazione live del riepilogo quando si apre la scheda 6
+            if (n === 6) {
+                try {
+                    if (typeof aggiornaRiepilogo === 'function') aggiornaRiepilogo();
+                } catch (e) {}
+            }
+        }
+    </script>
+
+    <!-- Leaflet CSS per la mappa interattiva (non bloccante) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        /* ================= STILE BASE & VARIABILI ================= */
+        :root {
+            --bg-page: #f1f5f9;
+            --bg-card: #ffffff;
+            --header-bg: #0f172a;
+            --accent: #0284c7;
+            --accent-hover: #0369a1;
+            --danger: #dc2626;
+            --success: #059669;
+            --warning-bg: #fef3c7;
+            --warning-border: #d97706;
+            --warning-text: #78350f;
+            --text-main: #0f172a;
+            --text-muted: #475569;
+            --border: #cbd5e1;
+            --radius: 12px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-page);
+            color: var(--text-main);
+            line-height: 1.5;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ================= HEADER & NAVBAR ================= */
+        .app-header {
+            background-color: var(--header-bg);
+            color: #ffffff;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.25);
+        }
+
+        .header-top {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 14px 16px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #dc2626, #0284c7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            font-weight: 800;
+            color: #fff;
+            flex-shrink: 0;
+        }
+
+        .brand h1 {
+            font-size: 1.05rem;
+            font-weight: 800;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .badge-zona {
+            background-color: var(--danger);
+            color: #fff;
+            font-size: 0.65rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            padding: 2px 8px;
+            border-radius: 999px;
+            letter-spacing: 0.5px;
+        }
+
+        .brand p {
+            font-size: 0.75rem;
+            color: #94a3b8;
+        }
+
+        .save-pill {
+            font-size: 0.75rem;
+            background-color: rgba(5, 150, 105, 0.2);
+            color: #6ee7b7;
+            border: 1px solid rgba(110, 231, 183, 0.35);
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-weight: 600;
+        }
+
+        /* Barra di navigazione a 6 schede */
+        .top-nav {
+            background-color: #1e293b;
+            border-top: 1px solid #334155;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .top-nav-inner {
+            max-width: 1120px;
+            margin: 0 auto;
+            display: flex;
+            gap: 4px;
+            padding: 6px 12px 0 12px;
+            min-width: max-content;
+        }
+
+        .nav-btn {
+            background: transparent;
+            border: none;
+            border-bottom: 3px solid transparent;
+            color: #cbd5e1;
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 11px 14px;
+            cursor: pointer;
+            white-space: nowrap;
+            border-radius: 8px 8px 0 0;
+            transition: background-color 0.15s, color 0.15s;
+            min-height: 44px;
+        }
+
+        .nav-btn:hover {
+            background-color: rgba(255, 255, 255, 0.08);
+            color: #ffffff;
+        }
+
+        .nav-btn.active {
+            background-color: var(--bg-page);
+            color: var(--header-bg);
+            border-bottom-color: var(--accent);
+            font-weight: 700;
+        }
+
+        /* ================= CONTENITORE PRINCIPALE ================= */
+        main {
+            max-width: 1120px;
+            width: 100%;
+            margin: 0 auto;
+            padding: 20px 16px 40px 16px;
+            flex: 1;
+        }
+
+        .tab-panel {
+            display: none;
+        }
+
+        .card {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            margin-bottom: 18px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+        }
+
+        .card-title {
+            font-size: 1.1rem;
+            font-weight: 800;
+            color: var(--header-bg);
+            border-bottom: 2px solid #e2e8f0;
+            padding-bottom: 10px;
+            margin-bottom: 16px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .step-badge {
+            font-size: 0.72rem;
+            font-weight: 700;
+            background-color: #e0f2fe;
+            color: #0369a1;
+            padding: 3px 10px;
+            border-radius: 999px;
+            text-transform: uppercase;
+        }
+
+        /* Box informativi / guide */
+        .alert-red {
+            background-color: #fef2f2;
+            border-left: 4px solid var(--danger);
+            border-radius: 0 8px 8px 0;
+            padding: 12px 14px;
+            margin-bottom: 16px;
+            font-size: 0.88rem;
+            color: #7f1d1d;
+        }
+
+        .help-box {
+            background-color: var(--warning-bg);
+            border-left: 4px solid var(--warning-border);
+            border-radius: 0 8px 8px 0;
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            font-size: 0.82rem;
+            color: var(--warning-text);
+        }
+
+        /* ================= GRIGLIE & INPUT ================= */
+        .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 14px;
+        }
+
+        .grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px;
+        }
+
+        .span-2 {
+            grid-column: span 2;
+        }
+
+        .span-full {
+            grid-column: 1 / -1;
+        }
+
+        @media (max-width: 720px) {
+            .grid-2, .grid-3 {
+                grid-template-columns: 1fr;
+            }
+            .span-2 {
+                grid-column: span 1;
+            }
+        }
+
+        .field {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .field label {
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            color: var(--text-muted);
+        }
+
+        input[type="text"],
+        input[type="email"],
+        input[type="tel"],
+        input[type="date"],
+        input[type="time"],
+        input[type="number"],
+        select,
+        textarea {
+            width: 100%;
+            background-color: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 11px 12px;
+            font-size: 0.95rem;
+            color: var(--text-main);
+            font-family: inherit;
+            outline: none;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+
+        input:focus, select:focus, textarea:focus {
+            background-color: #ffffff;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.18);
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 82px;
+        }
+
+        /* ================= CHECKLIST ATTREZZATURE ================= */
+        .checklist-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+
+        .check-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background-color: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 11px 12px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            font-weight: 500;
+            min-height: 46px;
+        }
+
+        .check-item input[type="checkbox"] {
+            width: 19px;
+            height: 19px;
+            accent-color: var(--accent);
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+
+        /* ================= PULSANTI ================= */
+        .bottom-nav {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-top: 20px;
+            padding-top: 16px;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .btn-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            border: none;
+            border-radius: 10px;
+            padding: 13px 20px;
+            font-size: 0.95rem;
+            font-weight: 700;
+            cursor: pointer;
+            min-height: 48px;
+            transition: opacity 0.15s, transform 0.05s;
+            text-decoration: none;
+        }
+
+        .btn:active {
+            transform: scale(0.98);
+        }
+
+        .btn-primary {
+            background-color: var(--accent);
+            color: #ffffff;
+            box-shadow: 0 2px 6px rgba(2, 132, 199, 0.3);
+        }
+        .btn-primary:hover { background-color: var(--accent-hover); }
+
+        .btn-secondary {
+            background-color: #e2e8f0;
+            color: #1e293b;
+        }
+        .btn-secondary:hover { background-color: #cbd5e1; }
+
+        .btn-success {
+            background-color: var(--success);
+            color: #ffffff;
+        }
+        .btn-success:hover { opacity: 0.92; }
+
+        .btn-indigo {
+            background-color: #4f46e5;
+            color: #ffffff;
+        }
+        .btn-indigo:hover { opacity: 0.92; }
+
+        .btn-danger {
+            background-color: var(--danger);
+            color: #ffffff;
+        }
+        .btn-danger:hover { opacity: 0.92; }
+
+        .btn-sm {
+            padding: 8px 12px;
+            min-height: 38px;
+            font-size: 0.84rem;
+        }
+
+        /* ================= MAPPA ================= */
+        #map-box {
+            width: 100%;
+            height: 400px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background-color: #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            margin-bottom: 12px;
+            z-index: 1;
+        }
+
+        .map-mode-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        /* ================= TEAM DINAMICO ================= */
+        .member-row {
+            background-color: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px;
+            margin-bottom: 10px;
+            display: grid;
+            grid-template-columns: 1.2fr 1.2fr 1.2fr auto;
+            gap: 10px;
+            align-items: end;
+        }
+
+        @media (max-width: 720px) {
+            .member-row {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* ================= RIEPILOGO / STAMPA A4 ================= */
+        .dossier-paper {
+            background-color: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 28px;
+            color: #0f172a;
+        }
+
+        .dossier-head {
+            border-bottom: 3px solid #0f172a;
+            padding-bottom: 12px;
+            margin-bottom: 18px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .dossier-head h2 {
+            font-size: 1.4rem;
+            color: #0f172a;
+            margin-top: 2px;
+        }
+
+        .dossier-sec {
+            margin-bottom: 16px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid #e2e8f0;
+            break-inside: avoid;
+        }
+
+        .dossier-sec h3 {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #0284c7;
+            margin-bottom: 8px;
+        }
+
+        .dossier-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 6px 18px;
+            font-size: 0.9rem;
+        }
+
+        @media (max-width: 600px) {
+            .dossier-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .signatures {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 36px;
+            margin-top: 34px;
+            text-align: center;
+            font-size: 0.85rem;
+            color: #334155;
+        }
+
+        .sig-line {
+            border-top: 1px solid #475569;
+            padding-top: 6px;
+        }
+
+        footer {
+            text-align: center;
+            font-size: 0.78rem;
+            color: #64748b;
+            padding: 16px;
+            border-top: 1px solid #cbd5e1;
+            background-color: #ffffff;
+        }
+
+        #toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background-color: #0f172a;
+            color: #ffffff;
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 11px 16px;
+            border-radius: 8px;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+            display: none;
+            z-index: 9999;
+        }
+
+        /* ================= REGOLE DI STAMPA PDF (A4) ================= */
+        @media print {
+            body {
+                background: #ffffff !important;
+                color: #000000 !important;
+            }
+            .app-header, footer, .no-print, #toast {
+                display: none !important;
+            }
+            main {
+                padding: 0 !important;
+                margin: 0 !important;
+                max-width: 100% !important;
+            }
+            .tab-panel {
+                display: none !important;
+            }
+            #tab-6 {
+                display: block !important;
+            }
+            .dossier-paper {
+                border: none !important;
+                box-shadow: none !important;
+                padding: 0 !important;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- ================= HEADER & BARRA 6 SCHEDE ================= -->
+    <header class="app-header no-print">
+        <div class="header-top">
+            <div class="brand">
+                <div class="brand-logo">&#9992;</div>
+                <div>
+                    <h1>UAS Flight Ops Manager <span class="badge-zona">Zona Rossa &amp; ConOps</span></h1>
+                    <p>Suite operativa normativa ENAC / EASA &bull; Funziona su Desktop e Smartphone</p>
+                </div>
+            </div>
+            <span id="save-pill" class="save-pill">&#10003; Salvataggio automatico</span>
+        </div>
+
+        <nav class="top-nav" aria-label="Navigazione schede">
+            <div class="top-nav-inner">
+                <button type="button" id="nav-btn-1" class="nav-btn active" onclick="vaiA(1)">1. Dati &amp; Ente</button>
+                <button type="button" id="nav-btn-2" class="nav-btn" onclick="vaiA(2)">2. ConOps</button>
+                <button type="button" id="nav-btn-3" class="nav-btn" onclick="vaiA(3)">3. Mappa</button>
+                <button type="button" id="nav-btn-4" class="nav-btn" onclick="vaiA(4)">4. Drone &amp; Terra</button>
+                <button type="button" id="nav-btn-5" class="nav-btn" onclick="vaiA(5)">5. Team</button>
+                <button type="button" id="nav-btn-6" class="nav-btn" onclick="vaiA(6)">6. Riepilogo &amp; PDF</button>
+            </div>
+        </nav>
+    </header>
+
+    <main>
+
+        <!-- ================= SCHEDA 1: DATI & ENTE ================= -->
+        <section id="tab-1" class="tab-panel" style="display:block;">
+            <div class="alert-red">
+                <strong>Attenzione Zona Rossa:</strong> Per operare in aree vietate (P), regolamentate (R), pericolose (D), ATZ/CTR aeroportuali o zone rosse su D-Flight è obbligatorio disporre delle autorizzazioni ENAC / Prefettura / Ente gestore prima del decollo.
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <span>1. Dati Missione &amp; Ente Competente</span>
+                    <span class="step-badge">Passo 1 di 6</span>
+                </div>
+
+                <div class="grid-2">
+                    <div class="field span-2">
+                        <label for="f_nome">Nome Missione</label>
+                        <input type="text" id="f_nome" data-save placeholder="es. Ispezione Termografica Ponte Ticino - Pavia">
+                    </div>
+                    <div class="field">
+                        <label for="f_codice">Codice / Riferimento Pratica</label>
+                        <input type="text" id="f_codice" data-save placeholder="es. OPS-2026-014">
+                    </div>
+                    <div class="field">
+                        <label for="f_data">Data</label>
+                        <input type="date" id="f_data" data-save>
+                    </div>
+                    <div class="field">
+                        <label for="f_orario">Fascia Oraria (Inizio - Fine)</label>
+                        <input type="text" id="f_orario" data-save placeholder="es. 09:00 - 12:30 (Locale)">
+                    </div>
+                    <div class="field">
+                        <label for="f_luogo">Luogo / Comune</label>
+                        <input type="text" id="f_luogo" data-save placeholder="es. Pavia (PV) - Via Lungo Ticino">
+                    </div>
+                    <div class="field span-2">
+                        <label for="f_zona">Tipo di Zona (D-Flight / Spazio Aereo)</label>
+                        <select id="f_zona" data-save>
+                            <option value="Zona Rossa ENAC">Zona Rossa ENAC</option>
+                            <option value="ATZ Aeroportuale">ATZ Aeroportuale</option>
+                            <option value="CTR Aeroportuale">CTR Aeroportuale</option>
+                            <option value="Zona P (Vietata)">Zona P (Vietata)</option>
+                            <option value="Zona R (Regolamentata)">Zona R (Regolamentata)</option>
+                            <option value="Zona D (Pericolosa)">Zona D (Pericolosa)</option>
+                            <option value="Area Urbana / Specific">Area Urbana / Specific</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="f_ente">Nome Ente Coinvolto</label>
+                        <input type="text" id="f_ente" data-save placeholder="es. ENAC / Prefettura di Pavia / Comune">
+                    </div>
+                    <div class="field">
+                        <label for="f_ente_tel">Telefono / Referente Ente</label>
+                        <input type="text" id="f_ente_tel" data-save placeholder="es. Dott. Bianchi - 0382 123456">
+                    </div>
+                    <div class="field">
+                        <label for="f_ente_email">Email Ente</label>
+                        <input type="email" id="f_ente_email" data-save placeholder="es. ufficio.voli@ente.it">
+                    </div>
+                    <div class="field">
+                        <label for="f_ente_pec">PEC Ente</label>
+                        <input type="email" id="f_ente_pec" data-save placeholder="es. protocollo@pec.enac.gov.it">
+                    </div>
+                    <div class="field span-2">
+                        <label for="f_note">Note Operative / Protocollo / NOTAM</label>
+                        <textarea id="f_note" data-save placeholder="Inserisci eventuali numeri di protocollo, nulla osta o riferimenti NOTAM..."></textarea>
+                    </div>
+                </div>
+
+                <div class="bottom-nav">
+                    <span style="font-size:0.85rem;color:#64748b;">Puoi compilare anche dopo: i dati si salvano automaticamente.</span>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(2)">Salva e vai a 2. ConOps &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 2: CONOPS ================= -->
+        <section id="tab-2" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>2. Compilatore Guidato ConOps (Concept of Operations)</span>
+                    <span class="step-badge">Passo 2 di 6</span>
+                </div>
+
+                <div class="grid-2">
+                    <div class="field span-2">
+                        <label for="c_desc">Descrizione dell'Operazione</label>
+                        <div class="help-box">
+                            <strong>A cosa serve:</strong> Spiega lo scopo e la modalità generale della missione.<br>
+                            <strong>Come compilare:</strong> Indica cosa ispezioni/rilevi, in che fascia oraria (diurna/notturna) e con quale modalità.
+                        </div>
+                        <textarea id="c_desc" data-save placeholder="es. Ispezione visiva e termografica condotta in orario diurno con passaggi controllati a bassa velocità..."></textarea>
+                    </div>
+
+                    <div class="field span-2">
+                        <label for="c_profilo">Profilo di Volo (VLOS/BVLOS, Quota max AGL, Distanza)</label>
+                        <div class="help-box">
+                            <strong>A cosa serve:</strong> Definisce il volume d'aria in cui si muove il drone.<br>
+                            <strong>Come compilare:</strong> Es. "VLOS diretto, quota max 45 m AGL, distanza max 150 m dal pilota, velocità max 5 m/s."
+                        </div>
+                        <textarea id="c_profilo" data-save placeholder="es. Volo VLOS, quota max 45 m AGL, distanza orizzontale max 120 m, velocità max 5 m/s..."></textarea>
+                    </div>
+
+                    <div class="field span-2">
+                        <label for="c_ambiente">Ambiente Operativo &amp; Popolazione Sottostante</label>
+                        <div class="help-box">
+                            <strong>A cosa serve:</strong> Classifica se l'area a terra è controllata, popolata o soggetta ad assembramenti.<br>
+                            <strong>Come compilare:</strong> Specifica se sono presenti strade, ferrovie, edifici o terzi non coinvolti.
+                        </div>
+                        <textarea id="c_ambiente" data-save placeholder="es. Area controllata e interdetta al pubblico durante la finestra di volo; nessuna presenza di assembramenti..."></textarea>
+                    </div>
+
+                    <div class="field span-2">
+                        <label for="c_grb">Rischi a Terra (Ground Risk) e Mitigazioni</label>
+                        <div class="help-box">
+                            <strong>A cosa serve:</strong> Riduce le conseguenze di un'eventuale caduta del drone.<br>
+                            <strong>Come compilare:</strong> Es. delimitazione perimetro con coni/nastro, buffer di sicurezza 1:1 rispetto alla quota, paracadute.
+                        </div>
+                        <textarea id="c_grb" data-save placeholder="es. Delimitazione fisica dell'area di decollo e sorvolo, Ground Risk Buffer di 45 m, osservatore dedicato..."></textarea>
+                    </div>
+
+                    <div class="field span-2">
+                        <label for="c_air">Rischi in Aria (Air Risk) e Coordinamento ATM/ENAC</label>
+                        <div class="help-box">
+                            <strong>A cosa serve:</strong> Evita collisioni con elicotteri o altri aeromobili (traffico manned/unmanned).<br>
+                            <strong>Come compilare:</strong> Indica presenza di osservatore spazio aereo, ricevitore ADS-B, coordinamento telefonico con torre/enti o NOTAM.
+                        </div>
+                        <textarea id="c_air" data-save placeholder="es. Sorveglianza visiva continua dello spazio aereo, precedenza assoluta a traffico manned, contatto diretto con Ente gestore..."></textarea>
+                    </div>
+
+                    <div class="field span-2">
+                        <label for="c_emergenza">Procedure di Emergenza (RTH, FTS, Paracadute, Atterraggio)</label>
+                        <div class="help-box">
+                            <strong>A cosa serve:</strong> Definisce cosa fare immediatamente in caso di guasto o perdita segnale.<br>
+                            <strong>Come compilare:</strong> Indica la quota RTH, attivazione FTS/paracadute, area di atterraggio alternativa e numeri di emergenza (112/ENAC).
+                        </div>
+                        <textarea id="c_emergenza" data-save placeholder="es. Perdita link C2: RTH automatico a 40 m AGL. Batteria critica: rientro immediato. Fly-away: allerta NUE 112 e Torre/ENAC..."></textarea>
+                    </div>
+                </div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(1)">&larr; Indietro</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(3)">Vai a 3. Mappa &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 3: MAPPA ================= -->
+        <section id="tab-3" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>3. Mappa Interattiva &amp; Coordinate Missione</span>
+                    <span class="step-badge">Passo 3 di 6</span>
+                </div>
+
+                <div class="map-mode-row">
+                    <button type="button" id="mode-takeoff" class="btn btn-success btn-sm" onclick="impostaModoMappa('takeoff')">Imposta Punto Decollo</button>
+                    <button type="button" id="mode-wp" class="btn btn-secondary btn-sm" onclick="impostaModoMappa('wp')">Aggiungi Waypoint / Area</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="centraSuPavia()">Centra su Pavia</button>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="pulisciWaypoint()">Pulisci Waypoint</button>
+                </div>
+
+                <div id="map-box">La mappa si carica all'apertura di questa scheda (puoi sempre modificare Lat/Lon manualmente qui sotto).</div>
+
+                <div class="grid-3">
+                    <div class="field">
+                        <label for="m_lat">Latitudine Decollo</label>
+                        <input type="text" id="m_lat" data-save value="45.1847">
+                    </div>
+                    <div class="field">
+                        <label for="m_lon">Longitudine Decollo</label>
+                        <input type="text" id="m_lon" data-save value="9.1582">
+                    </div>
+                    <div class="field">
+                        <label for="m_quota">Quota AGL (m)</label>
+                        <input type="number" id="m_quota" data-save value="45" min="1" max="500">
+                    </div>
+                    <div class="field">
+                        <label for="m_raggio">Raggio / Area Operativa (m)</label>
+                        <input type="number" id="m_raggio" data-save value="100" min="10" max="5000" oninput="aggiornaGraficaMappa()">
+                    </div>
+                    <div class="field span-2">
+                        <label for="m_fuga">Direzione di Fuga / Sito Alternato</label>
+                        <input type="text" id="m_fuga" data-save placeholder="es. Verso Nord-Est, prato libero a 60 m dal punto di decollo">
+                    </div>
+                </div>
+
+                <div style="margin-top:12px;font-size:0.84rem;color:#475569;" id="wp-summary">Waypoint inseriti: 0</div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(2)">&larr; Indietro</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(4)">Vai a 4. Drone &amp; Terra &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 4: DRONE & TERRA ================= -->
+        <section id="tab-4" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>4. Drone Impiegato &amp; Sistemi di Bordo</span>
+                    <span class="step-badge">Passo 4 di 6</span>
+                </div>
+
+                <div class="grid-2">
+                    <div class="field span-2">
+                        <label for="d_modello">Modello Drone (Selezione Rapida)</label>
+                        <select id="d_modello" data-save onchange="gestisciAltroDrone()">
+                            <option value="DJI Matrice 4T Thermal">DJI Matrice 4T Thermal</option>
+                            <option value="DJI Air 3">DJI Air 3</option>
+                            <option value="DJI Air 3S">DJI Air 3S</option>
+                            <option value="DJI Mavic Pro Platinum">DJI Mavic Pro Platinum</option>
+                            <option value="DJI Inspire 1 v2.0">DJI Inspire 1 v2.0</option>
+                            <option value="DJI Neo 2">DJI Neo 2</option>
+                            <option value="Altro">Altro (specificare)</option>
+                        </select>
+                    </div>
+                    <div class="field span-2" id="box-drone-altro" style="display:none;">
+                        <label for="d_altro">Nome Modello Personalizzato</label>
+                        <input type="text" id="d_altro" data-save placeholder="es. DJI Mavic 3 Enterprise / Autel Evo Max">
+                    </div>
+                    <div class="field">
+                        <label for="d_sn">Numero Seriale / Matricola</label>
+                        <input type="text" id="d_sn" data-save placeholder="es. 1581F6N8B...">
+                    </div>
+                    <div class="field">
+                        <label for="d_classe">Classe C (C0-C6 / Specific)</label>
+                        <select id="d_classe" data-save>
+                            <option value="C0">C0 (&lt; 250 g)</option>
+                            <option value="C1">C1 (&lt; 900 g)</option>
+                            <option value="C2">C2 (&lt; 4 kg)</option>
+                            <option value="C3">C3 (&lt; 25 kg)</option>
+                            <option value="C4">C4</option>
+                            <option value="C5">C5 (STS-01)</option>
+                            <option value="C6">C6 (STS-02)</option>
+                            <option value="Specific / Legacy" selected>Specific / Legacy</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="d_mtom">MTOM (kg)</label>
+                        <input type="text" id="d_mtom" data-save placeholder="es. 1.22 kg">
+                    </div>
+                    <div class="field">
+                        <label for="d_payload">Payload / Sensori</label>
+                        <input type="text" id="d_payload" data-save placeholder="es. Termocamera, Zoom RGB, LiDAR">
+                    </div>
+                    <div class="field span-2">
+                        <label for="d_sicurezza">Sistemi di Sicurezza a Bordo</label>
+                        <input type="text" id="d_sicurezza" data-save placeholder="es. Paracadute C5, FTS, Geofencing, Remote ID, Luci anti-collisione">
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <span>Attrezzature di Terra (Checklist)</span>
+                </div>
+                <div class="checklist-grid">
+                    <label class="check-item"><input type="checkbox" id="eq_radio" data-save> Radio VHF/PMR</label>
+                    <label class="check-item"><input type="checkbox" id="eq_monitor" data-save> Monitor esterno HDMI</label>
+                    <label class="check-item"><input type="checkbox" id="eq_coni" data-save> Coni e nastro di delimitazione area</label>
+                    <label class="check-item"><input type="checkbox" id="eq_estintore" data-save> Estintore</label>
+                    <label class="check-item"><input type="checkbox" id="eq_kit" data-save> Kit primo soccorso</label>
+                    <label class="check-item"><input type="checkbox" id="eq_power" data-save> Power station</label>
+                    <label class="check-item"><input type="checkbox" id="eq_cartelli" data-save> Cartellonistica "Lavori in corso / Volo Droni"</label>
+                    <label class="check-item"><input type="checkbox" id="eq_giubbotti" data-save> Giubbotti alta visibilità</label>
+                </div>
+                <div class="field">
+                    <label for="eq_note">Note Attrezzature di Terra</label>
+                    <textarea id="eq_note" data-save placeholder="Eventuali altre attrezzature portate sul campo (es. anemometro, batterie extra, eliporto ripiegabile)..."></textarea>
+                </div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(3)">&larr; Indietro</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(5)">Vai a 5. Team &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 5: TEAM ================= -->
+        <section id="tab-5" class="tab-panel" style="display:none;">
+            <div class="card">
+                <div class="card-title">
+                    <span>5. Pilota in Comando (PIC)</span>
+                    <span class="step-badge">Passo 5 di 6</span>
+                </div>
+                <div class="grid-2">
+                    <div class="field">
+                        <label for="p_nome">Nome</label>
+                        <input type="text" id="p_nome" data-save placeholder="es. Mario">
+                    </div>
+                    <div class="field">
+                        <label for="p_cognome">Cognome</label>
+                        <input type="text" id="p_cognome" data-save placeholder="es. Rossi">
+                    </div>
+                    <div class="field">
+                        <label for="p_attestato">Attestato ENAC / EASA</label>
+                        <input type="text" id="p_attestato" data-save placeholder="es. A1-A3, A2, STS-01, STS-02">
+                    </div>
+                    <div class="field">
+                        <label for="p_dflight">Numero ID Operatore D-Flight</label>
+                        <input type="text" id="p_dflight" data-save placeholder="es. ITAxxxxxxxxxxxx">
+                    </div>
+                    <div class="field">
+                        <label for="p_ass_scad">Scadenza Assicurazione RC</label>
+                        <input type="date" id="p_ass_scad" data-save>
+                    </div>
+                    <div class="field">
+                        <label for="p_tel">Telefono</label>
+                        <input type="tel" id="p_tel" data-save placeholder="es. +39 333 1234567">
+                    </div>
+                    <div class="field span-2">
+                        <label for="p_email">Email Pilota</label>
+                        <input type="email" id="p_email" data-save placeholder="es. pilota@esempio.it">
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">
+                    <span>Team di Supporto (VO, Coordinatore, Sicurezza a Terra)</span>
+                    <button type="button" class="btn btn-success btn-sm" onclick="aggiungiMembro()">+ Aggiungi Membro</button>
+                </div>
+                <div id="team-container"></div>
+
+                <div class="bottom-nav">
+                    <button type="button" class="btn btn-secondary" onclick="vaiA(4)">&larr; Indietro</button>
+                    <button type="button" class="btn btn-primary" onclick="vaiA(6)">Vai a 6. Riepilogo &amp; PDF &rarr;</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= SCHEDA 6: RIEPILOGO & PDF ================= -->
+        <section id="tab-6" class="tab-panel" style="display:none;">
+            <div class="card no-print">
+                <div class="card-title">
+                    <span>6. Dossier Operativo, Esportazione PDF &amp; Email</span>
+                    <span class="step-badge">Passo 6 di 6</span>
+                </div>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-primary" onclick="window.print()">Scarica / Stampa Report PDF</button>
+                    <button type="button" class="btn btn-indigo" onclick="inviaEmailEnte()">Invia via Email all'Ente</button>
+                    <button type="button" class="btn btn-success" onclick="esportaJSON()">Esporta JSON</button>
+                    <label class="btn btn-secondary" style="cursor:pointer;">
+                        Importa JSON
+                        <input type="file" accept=".json" onchange="importaJSON(event)" style="display:none;">
+                    </label>
+                    <button type="button" class="btn btn-danger" onclick="azzeraTutto()">Azzera tutto</button>
+                </div>
+            </div>
+
+            <div id="dossier-preview" class="dossier-paper"></div>
+
+            <div class="bottom-nav no-print">
+                <button type="button" class="btn btn-secondary" onclick="vaiA(5)">&larr; Indietro a Team</button>
+                <button type="button" class="btn btn-primary" onclick="window.print()">Stampa / Salva come PDF</button>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="no-print">
+        UAS Flight Ops Manager - Zona Rossa &amp; ConOps &bull; Verificare sempre i limiti attuali sui portali ufficiali D-Flight ed ENAC.
+    </footer>
+
+    <div id="toast"></div>
+
+    <!-- ================= SCRIPT LOGICA APPLICATIVA ================= -->
+    <script>
+        var STORAGE_KEY = 'uas_flight_ops_v2';
+        var teamMembers = [];
+        var waypoints = [];
+        var mapObj = null;
+        var takeoffMarker = null;
+        var areaCircle = null;
+        var wpPolyline = null;
+        var wpMarkers = [];
+        var mapMode = 'takeoff';
+        var leafletLoading = false;
+
+        function mostraToast(msg) {
+            try {
+                var el = document.getElementById('toast');
+                if (!el) return;
+                el.textContent = msg;
+                el.style.display = 'block';
+                setTimeout(function () { el.style.display = 'none'; }, 2500);
+            } catch (e) {}
+        }
+
+        function getVal(id) {
+            var el = document.getElementById(id);
+            return (el && el.value && el.value.trim()) ? el.value.trim() : 'N/D';
+        }
+
+        function esc(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        /* ---- Drone ---- */
+        function gestisciAltroDrone() {
+            var sel = document.getElementById('d_modello');
+            var box = document.getElementById('box-drone-altro');
+            if (sel && box) {
+                box.style.display = (sel.value === 'Altro') ? 'flex' : 'none';
+            }
+        }
+
+        function getNomeDrone() {
+            var sel = document.getElementById('d_modello');
+            var alt = document.getElementById('d_altro');
+            if (!sel) return 'N/D';
+            if (sel.value === 'Altro') {
+                return (alt && alt.value.trim()) ? alt.value.trim() : 'Altro';
+            }
+            return sel.value || 'N/D';
+        }
+
+        /* ---- Attrezzature di Terra ---- */
+        function getAttrezzatureSelezionate() {
+            var lista = [
+                { id: 'eq_radio', txt: 'Radio VHF/PMR' },
+                { id: 'eq_monitor', txt: 'Monitor esterno HDMI' },
+                { id: 'eq_coni', txt: 'Coni e nastro di delimitazione area' },
+                { id: 'eq_estintore', txt: 'Estintore' },
+                { id: 'eq_kit', txt: 'Kit primo soccorso' },
+                { id: 'eq_power', txt: 'Power station' },
+                { id: 'eq_cartelli', txt: 'Cartellonistica "Lavori in corso / Volo Droni"' },
+                { id: 'eq_giubbotti', txt: 'Giubbotti alta visibilità' }
+            ];
+            var out = [];
+            for (var i = 0; i < lista.length; i++) {
+                var el = document.getElementById(lista[i].id);
+                if (el && el.checked) out.push(lista[i].txt);
+            }
+            return out;
+        }
+
+        /* ---- Team Dinamico ---- */
+        function aggiungiMembro() {
+            teamMembers.push({ ruolo: 'Osservatore Visuale (VO)', nome: '', tel: '' });
+            salvaStato();
+            renderTeam();
+        }
+
+        function rimuoviMembro(idx) {
+            teamMembers.splice(idx, 1);
+            salvaStato();
+            renderTeam();
+        }
+
+        function aggiornaMembro(idx, campo, val) {
+            if (teamMembers[idx]) {
+                teamMembers[idx][campo] = val;
+                salvaStato();
+            }
+        }
+
+        function renderTeam() {
+            var cont = document.getElementById('team-container');
+            if (!cont) return;
+            if (teamMembers.length === 0) {
+                cont.innerHTML = '<p style="font-size:0.88rem;color:#64748b;font-style:italic;">Nessun membro di supporto aggiunto. Clicca "+ Aggiungi Membro" per inserire Osservatori (VO), Coordinatore o Addetto sicurezza a terra.</p>';
+                return;
+            }
+            var html = '';
+            for (var i = 0; i < teamMembers.length; i++) {
+                var m = teamMembers[i];
+                html += '<div class="member-row">';
+                html += '<div class="field"><label>Ruolo</label><select onchange="aggiornaMembro(' + i + ',\'ruolo\',this.value)">';
+                html += '<option value="Osservatore Visuale (VO)"' + (m.ruolo === 'Osservatore Visuale (VO)' ? ' selected' : '') + '>Osservatore Visuale (VO)</option>';
+                html += '<option value="Coordinatore di Missione"' + (m.ruolo === 'Coordinatore di Missione' ? ' selected' : '') + '>Coordinatore di Missione</option>';
+                html += '<option value="Addetto Sicurezza a Terra"' + (m.ruolo === 'Addetto Sicurezza a Terra' ? ' selected' : '') + '>Addetto Sicurezza a Terra</option>';
+                html += '</select></div>';
+                html += '<div class="field"><label>Nome e Cognome</label><input type="text" value="' + esc(m.nome) + '" oninput="aggiornaMembro(' + i + ',\'nome\',this.value)" placeholder="es. Luca Verdi"></div>';
+                html += '<div class="field"><label>Telefono / Canale Radio</label><input type="text" value="' + esc(m.tel) + '" oninput="aggiornaMembro(' + i + ',\'tel\',this.value)" placeholder="es. +39 340... / Ch 4"></div>';
+                html += '<button type="button" class="btn btn-danger btn-sm" onclick="rimuoviMembro(' + i + ')">Rimuovi</button>';
+                html += '</div>';
+            }
+            cont.innerHTML = html;
+        }
+
+        /* ---- Salvataggio / Caricamento ---- */
+        function salvaStato() {
+            try {
+                var data = { fields: {}, team: teamMembers, waypoints: waypoints };
+                var els = document.querySelectorAll('[data-save]');
+                for (var i = 0; i < els.length; i++) {
+                    var el = els[i];
+                    data.fields[el.id] = (el.type === 'checkbox') ? el.checked : el.value;
+                }
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+                var pill = document.getElementById('save-pill');
+                if (pill) pill.textContent = '✓ Salvato in locale';
+            } catch (e) {}
+        }
+
+        function caricaStato() {
+            try {
+                var raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                var data = JSON.parse(raw);
+                if (data.fields) {
+                    var keys = Object.keys(data.fields);
+                    for (var i = 0; i < keys.length; i++) {
+                        var el = document.getElementById(keys[i]);
+                        if (!el) continue;
+                        if (el.type === 'checkbox') {
+                            el.checked = !!data.fields[keys[i]];
+                        } else {
+                            el.value = data.fields[keys[i]];
+                        }
+                    }
+                }
+                if (Array.isArray(data.team)) teamMembers = data.team;
+                if (Array.isArray(data.waypoints)) waypoints = data.waypoints;
+            } catch (e) {}
+        }
+
+        /* ---- Mappa Leaflet (Lazy Init) ---- */
+        function impostaModoMappa(mode) {
+            mapMode = mode;
+            var b1 = document.getElementById('mode-takeoff');
+            var b2 = document.getElementById('mode-wp');
+            if (mode === 'takeoff') {
+                b1.className = 'btn btn-success btn-sm';
+                b2.className = 'btn btn-secondary btn-sm';
+            } else {
+                b1.className = 'btn btn-secondary btn-sm';
+                b2.className = 'btn btn-primary btn-sm';
+            }
+        }
+
+        function initMappaLazy() {
+            if (typeof L !== 'undefined') {
+                avviaOCallbackMappa();
+                return;
+            }
+            if (leafletLoading) return;
+            leafletLoading = true;
+            try {
+                var sc = document.createElement('script');
+                sc.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+                sc.async = true;
+                sc.onload = function () {
+                    leafletLoading = false;
+                    try { avviaOCallbackMappa(); } catch (e) {}
+                };
+                sc.onerror = function () {
+                    leafletLoading = false;
+                    var mb = document.getElementById('map-box');
+                    if (mb) mb.textContent = 'Mappa offline: puoi inserire Latitudine e Longitudine manualmente nei campi qui sotto.';
+                };
+                document.head.appendChild(sc);
+            } catch (e) {
+                leafletLoading = false;
+            }
+        }
+
+        function avviaOCallbackMappa() {
+            try {
+                if (typeof L === 'undefined') return;
+                var lat = parseFloat(document.getElementById('m_lat').value) || 45.1847;
+                var lon = parseFloat(document.getElementById('m_lon').value) || 9.1582;
+
+                if (!mapObj) {
+                    var mb = document.getElementById('map-box');
+                    mb.innerHTML = '';
+                    mapObj = L.map('map-box').setView([lat, lon], 14);
+                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        attribution: '&copy; OpenStreetMap'
+                    }).addTo(mapObj);
+
+                    mapObj.on('click', function (ev) {
+                        if (mapMode === 'takeoff') {
+                            document.getElementById('m_lat').value = ev.latlng.lat.toFixed(6);
+                            document.getElementById('m_lon').value = ev.latlng.lng.toFixed(6);
+                            mostraToast('Punto di decollo impostato');
+                        } else {
+                            waypoints.push({ lat: ev.latlng.lat, lon: ev.latlng.lng });
+                            mostraToast('Waypoint #' + waypoints.length + ' aggiunto');
+                        }
+                        salvaStato();
+                        aggiornaGraficaMappa();
+                    });
+                }
+
+                setTimeout(function () {
+                    if (mapObj) mapObj.invalidateSize();
+                }, 150);
+
+                aggiornaGraficaMappa();
+            } catch (e) {}
+        }
+
+        function aggiornaGraficaMappa() {
+            var wpSum = document.getElementById('wp-summary');
+            if (wpSum) wpSum.textContent = 'Waypoint inseriti: ' + waypoints.length;
+
+            try {
+                if (typeof L === 'undefined' || !mapObj) return;
+                var lat = parseFloat(document.getElementById('m_lat').value) || 45.1847;
+                var lon = parseFloat(document.getElementById('m_lon').value) || 9.1582;
+                var rad = parseFloat(document.getElementById('m_raggio').value) || 100;
+
+                if (takeoffMarker) mapObj.removeLayer(takeoffMarker);
+                if (areaCircle) mapObj.removeLayer(areaCircle);
+                if (wpPolyline) mapObj.removeLayer(wpPolyline);
+                for (var i = 0; i < wpMarkers.length; i++) mapObj.removeLayer(wpMarkers[i]);
+                wpMarkers = [];
+
+                takeoffMarker = L.marker([lat, lon]).addTo(mapObj)
+                    .bindPopup('<b>Punto di Decollo</b><br>' + lat.toFixed(5) + ', ' + lon.toFixed(5));
+                areaCircle = L.circle([lat, lon], {
+                    radius: rad,
+                    color: '#dc2626',
+                    fillColor: '#ef4444',
+                    fillOpacity: 0.15
+                }).addTo(mapObj);
+
+                if (waypoints.length > 0) {
+                    var pts = [];
+                    for (var j = 0; j < waypoints.length; j++) {
+                        pts.push([waypoints[j].lat, waypoints[j].lon]);
+                        var mk = L.circleMarker([waypoints[j].lat, waypoints[j].lon], {
+                            radius: 6,
+                            color: '#0284c7',
+                            fillColor: '#38bdf8',
+                            fillOpacity: 0.9
+                        }).addTo(mapObj).bindPopup('WP ' + (j + 1));
+                        wpMarkers.push(mk);
+                    }
+                    if (pts.length >= 2) {
+                        wpPolyline = L.polyline(pts, { color: '#0284c7', weight: 3 }).addTo(mapObj);
+                    }
+                }
+            } catch (e) {}
+        }
+
+        function centraSuPavia() {
+            document.getElementById('m_lat').value = '45.1847';
+            document.getElementById('m_lon').value = '9.1582';
+            salvaStato();
+            try {
+                if (mapObj) mapObj.setView([45.1847, 9.1582], 14);
+                aggiornaGraficaMappa();
+            } catch (e) {}
+            mostraToast('Centrato su Pavia');
+        }
+
+        function pulisciWaypoint() {
+            waypoints = [];
+            salvaStato();
+            aggiornaGraficaMappa();
+            mostraToast('Waypoint azzerati');
+        }
+
+        /* ---- Riepilogo & Email ---- */
+        function aggiornaRiepilogo() {
+            var box = document.getElementById('dossier-preview');
+            if (!box) return;
+            var eq = getAttrezzatureSelezionate();
+            var teamHtml = '';
+            if (teamMembers.length === 0) {
+                teamHtml = '<p><strong>Team di supporto:</strong> Nessun membro aggiunto</p>';
+            } else {
+                for (var i = 0; i < teamMembers.length; i++) {
+                    var m = teamMembers[i];
+                    teamHtml += '<p><strong>' + esc(m.ruolo) + ':</strong> ' + esc(m.nome || 'N/D') + ' (' + esc(m.tel || 'N/D') + ')</p>';
+                }
+            }
+
+            box.innerHTML =
+                '<div class="dossier-head">' +
+                    '<div>' +
+                        '<span style="font-size:0.75rem;font-weight:700;color:#dc2626;text-transform:uppercase;">Dossier Operativo UAS &bull; Zona Rossa / ConOps</span>' +
+                        '<h2>' + esc(getVal('f_nome')) + '</h2>' +
+                    '</div>' +
+                    '<div style="font-size:0.84rem;text-align:right;">' +
+                        '<div><strong>Codice:</strong> ' + esc(getVal('f_codice')) + '</div>' +
+                        '<div><strong>Data:</strong> ' + esc(getVal('f_data')) + '</div>' +
+                        '<div><strong>Orario:</strong> ' + esc(getVal('f_orario')) + '</div>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="dossier-sec">' +
+                    '<h3>1. Dati Missione &amp; Ente Coinvolto</h3>' +
+                    '<div class="dossier-grid">' +
+                        '<p><strong>Luogo / Comune:</strong> ' + esc(getVal('f_luogo')) + '</p>' +
+                        '<p><strong>Tipo Zona:</strong> ' + esc(getVal('f_zona')) + '</p>' +
+                        '<p><strong>Ente:</strong> ' + esc(getVal('f_ente')) + '</p>' +
+                        '<p><strong>Tel / Referente:</strong> ' + esc(getVal('f_ente_tel')) + '</p>' +
+                        '<p><strong>Email Ente:</strong> ' + esc(getVal('f_ente_email')) + '</p>' +
+                        '<p><strong>PEC Ente:</strong> ' + esc(getVal('f_ente_pec')) + '</p>' +
+                        '<p class="span-full"><strong>Note Operative:</strong> ' + esc(getVal('f_note')) + '</p>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="dossier-sec">' +
+                    '<h3>2. Concept of Operations (ConOps)</h3>' +
+                    '<div class="dossier-grid">' +
+                        '<p class="span-full"><strong>Descrizione Operazione:</strong> ' + esc(getVal('c_desc')) + '</p>' +
+                        '<p class="span-full"><strong>Profilo di Volo:</strong> ' + esc(getVal('c_profilo')) + '</p>' +
+                        '<p class="span-full"><strong>Ambiente &amp; Popolazione:</strong> ' + esc(getVal('c_ambiente')) + '</p>' +
+                        '<p class="span-full"><strong>Ground Risk &amp; Mitigazioni:</strong> ' + esc(getVal('c_grb')) + '</p>' +
+                        '<p class="span-full"><strong>Air Risk &amp; Coordinamento:</strong> ' + esc(getVal('c_air')) + '</p>' +
+                        '<p class="span-full"><strong>Procedure di Emergenza:</strong> ' + esc(getVal('c_emergenza')) + '</p>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="dossier-sec">' +
+                    '<h3>3. Coordinate &amp; Area di Volo</h3>' +
+                    '<div class="dossier-grid">' +
+                        '<p><strong>Latitudine Decollo:</strong> ' + esc(getVal('m_lat')) + '</p>' +
+                        '<p><strong>Longitudine Decollo:</strong> ' + esc(getVal('m_lon')) + '</p>' +
+                        '<p><strong>Quota AGL:</strong> ' + esc(getVal('m_quota')) + ' m</p>' +
+                        '<p><strong>Raggio Operativo:</strong> ' + esc(getVal('m_raggio')) + ' m</p>' +
+                        '<p class="span-full"><strong>Direzione di Fuga:</strong> ' + esc(getVal('m_fuga')) + ' (Waypoint: ' + waypoints.length + ')</p>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="dossier-sec">' +
+                    '<h3>4. Drone &amp; Attrezzature di Terra</h3>' +
+                    '<div class="dossier-grid">' +
+                        '<p><strong>Modello Drone:</strong> ' + esc(getNomeDrone()) + '</p>' +
+                        '<p><strong>Seriale / Matricola:</strong> ' + esc(getVal('d_sn')) + '</p>' +
+                        '<p><strong>Classe C:</strong> ' + esc(getVal('d_classe')) + '</p>' +
+                        '<p><strong>MTOM:</strong> ' + esc(getVal('d_mtom')) + '</p>' +
+                        '<p><strong>Payload / Sensori:</strong> ' + esc(getVal('d_payload')) + '</p>' +
+                        '<p><strong>Sicurezza a Bordo:</strong> ' + esc(getVal('d_sicurezza')) + '</p>' +
+                        '<p class="span-full"><strong>Attrezzature di Terra:</strong> ' + (eq.length ? esc(eq.join(', ')) : 'Nessuna selezionata') + '</p>' +
+                        '<p class="span-full"><strong>Note Attrezzature:</strong> ' + esc(getVal('eq_note')) + '</p>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="dossier-sec" style="border-bottom:none;">' +
+                    '<h3>5. Pilota in Comando (PIC) &amp; Team</h3>' +
+                    '<div class="dossier-grid">' +
+                        '<p><strong>Pilota PIC:</strong> ' + esc(getVal('p_nome') + ' ' + getVal('p_cognome')) + '</p>' +
+                        '<p><strong>Attestato ENAC/EASA:</strong> ' + esc(getVal('p_attestato')) + '</p>' +
+                        '<p><strong>ID Operatore D-Flight:</strong> ' + esc(getVal('p_dflight')) + '</p>' +
+                        '<p><strong>Scadenza Assicurazione:</strong> ' + esc(getVal('p_ass_scad')) + '</p>' +
+                        '<p><strong>Telefono:</strong> ' + esc(getVal('p_tel')) + '</p>' +
+                        '<p><strong>Email:</strong> ' + esc(getVal('p_email')) + '</p>' +
+                        teamHtml +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="signatures">' +
+                    '<div class="sig-line">Firma Pilota in Comando (PIC)</div>' +
+                    '<div class="sig-line">Firma Coordinatore / Resp. Sicurezza</div>' +
+                '</div>';
+        }
+
+        function inviaEmailEnte() {
+            var dest = (document.getElementById('f_ente_email').value || '').trim();
+            var eq = getAttrezzatureSelezionate();
+            var subject = encodeURIComponent('Richiesta/Notifica Volo UAS - ' + getVal('f_nome') + ' (' + getVal('f_data') + ')');
+            var body = encodeURIComponent(
+                'Spett.le ' + getVal('f_ente') + ',\n\n' +
+                'con la presente si trasmette il riepilogo operativo per il volo UAS (allegare il file PDF generato dal Dossier):\n\n' +
+                '- Missione: ' + getVal('f_nome') + ' (Rif: ' + getVal('f_codice') + ')\n' +
+                '- Data e Orario: ' + getVal('f_data') + ' | ' + getVal('f_orario') + '\n' +
+                '- Luogo: ' + getVal('f_luogo') + ' | Zona: ' + getVal('f_zona') + '\n' +
+                '- Coordinate Decollo: ' + getVal('m_lat') + ', ' + getVal('m_lon') + ' | Quota: ' + getVal('m_quota') + ' m AGL | Raggio: ' + getVal('m_raggio') + ' m\n' +
+                '- Drone: ' + getNomeDrone() + ' (S/N: ' + getVal('d_sn') + ', Classe: ' + getVal('d_classe') + ', MTOM: ' + getVal('d_mtom') + ')\n' +
+                '- Attrezzature di Terra: ' + (eq.length ? eq.join(', ') : 'N/D') + '\n' +
+                '- Pilota PIC: ' + getVal('p_nome') + ' ' + getVal('p_cognome') + ' (ID D-Flight: ' + getVal('p_dflight') + ', Tel: ' + getVal('p_tel') + ')\n\n' +
+                'In attesa di cortese riscontro, si porgono cordiali saluti.'
+            );
+            window.location.href = 'mailto:' + dest + '?subject=' + subject + '&body=' + body;
+            mostraToast('Apertura client email... ricordati di allegare il PDF.');
+        }
+
+        function esportaJSON() {
+            salvaStato();
+            try {
+                var raw = localStorage.getItem(STORAGE_KEY) || '{}';
+                var blob = new Blob([raw], { type: 'application/json' });
+                var url = URL.createObjectURL(blob);
+                var a = document.createElement('a');
+                a.href = url;
+                a.download = 'missione_uas_' + (document.getElementById('f_data').value || 'export') + '.json';
+                a.click();
+                URL.revokeObjectURL(url);
+                mostraToast('File JSON esportato');
+            } catch (e) {}
+        }
+
+        function importaJSON(ev) {
+            var file = ev.target.files && ev.target.files[0];
+            if (!file) return;
+            var reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    localStorage.setItem(STORAGE_KEY, e.target.result);
+                    caricaStato();
+                    gestisciAltroDrone();
+                    renderTeam();
+                    aggiornaGraficaMappa();
+                    aggiornaRiepilogo();
+                    mostraToast('Dati importati con successo!');
+                } catch (err) {
+                    mostraToast('File JSON non valido');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function azzeraTutto() {
+            try {
+                localStorage.removeItem(STORAGE_KEY);
+            } catch (e) {}
+            var els = document.querySelectorAll('[data-save]');
+            for (var i = 0; i < els.length; i++) {
+                if (els[i].type === 'checkbox') els[i].checked = false;
+                else els[i].value = '';
+            }
+            document.getElementById('m_lat').value = '45.1847';
+            document.getElementById('m_lon').value = '9.1582';
+            document.getElementById('m_quota').value = '45';
+            document.getElementById('m_raggio').value = '100';
+            teamMembers = [];
+            waypoints = [];
+            gestisciAltroDrone();
+            renderTeam();
+            aggiornaGraficaMappa();
+            aggiornaRiepilogo();
+            vaiA(1);
+            mostraToast('Tutti i campi sono stati azzerati');
+        }
+
+        /* ---- Avvio sicuro ---- */
+        document.addEventListener('DOMContentLoaded', function () {
+            try { caricaStato(); } catch (e) {}
+            try { gestisciAltroDrone(); } catch (e) {}
+            try { renderTeam(); } catch (e) {}
+            try { aggiornaRiepilogo(); } catch (e) {}
+
+            var els = document.querySelectorAll('[data-save]');
+            for (var i = 0; i < els.length; i++) {
+                els[i].addEventListener('input', salvaStato);
+                els[i].addEventListener('change', salvaStato);
+            }
+        });
+    </script>
+</body>
+</html>
+```
